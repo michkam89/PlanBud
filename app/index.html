@@ -204,8 +204,11 @@
   <div id="drawerBackdrop" class="hidden fixed inset-0 bg-[#181A1F]/35 backdrop-blur-[1px] z-40"></div>
   <aside
     id="taskDrawer"
+    role="dialog"
+    aria-modal="true"
+    tabindex="-1"
     aria-label="Szczegóły zadania"
-    class="fixed top-0 right-0 h-full w-full max-w-xl bg-white border-l border-[#E2DFD7] shadow-2xl z-50 translate-x-full transition-transform duration-200 flex flex-col"
+    class="outline-none fixed top-0 right-0 h-full w-full max-w-xl bg-white border-l border-[#E2DFD7] shadow-2xl z-50 translate-x-full transition-transform duration-200 flex flex-col"
   >
     <div class="px-4 sm:px-5 py-3.5 border-b border-[#E2DFD7] flex items-center justify-between gap-3 bg-[#F6F5F1]/70">
       <div class="flex items-center gap-2 min-w-0">
@@ -223,7 +226,7 @@
 
   <!-- Modal potwierdzeń (bez alert/confirm) -->
   <div id="modalBackdrop" class="hidden fixed inset-0 bg-[#181A1F]/40 z-50 flex items-center justify-center p-4">
-    <div class="bg-white border border-[#E2DFD7] rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4">
+    <div role="dialog" aria-modal="true" aria-labelledby="modalTitle" class="bg-white border border-[#E2DFD7] rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4">
       <div class="space-y-1.5">
         <h3 id="modalTitle" class="text-base font-bold text-[#181A1F]"></h3>
         <p id="modalMessage" class="text-sm text-[#5F636E] leading-relaxed whitespace-pre-line max-h-[50vh] overflow-y-auto"></p>
@@ -233,7 +236,7 @@
   </div>
 
   <!-- Powiadomienia toast -->
-  <div id="toastStack" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] pointer-events-none"></div>
+  <div id="toastStack" aria-live="polite" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] pointer-events-none"></div>
 
   <script>
     (() => {
@@ -1728,7 +1731,9 @@
         selectedTaskId = taskId;
         renderDrawer();
         document.getElementById('drawerBackdrop').classList.remove('hidden');
-        document.getElementById('taskDrawer').classList.remove('translate-x-full');
+        const drawer = document.getElementById('taskDrawer');
+        drawer.classList.remove('translate-x-full');
+        drawer.focus({ preventScroll: true });
       }
 
       function closeTaskDrawer() {
@@ -2215,14 +2220,20 @@
         showToast('Wyeksportowano kopię JSON.', 'success');
       });
 
-      // Przycisk Wstecz w Androidzie: zamyka okno wyboru, panel zadania, menu Kopia; inaczej wychodzi z aplikacji
-      const capApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
-      if (capApp) capApp.addListener('backButton', () => {
+      // Zamyka wierzchnią warstwę: okno wyboru, panel zadania, menu Kopia. false, gdy nic nie było otwarte.
+      function closeTopLayer() {
         const modal = document.getElementById('modalBackdrop');
         if (!modal.classList.contains('hidden')) modal.classList.add('hidden');
         else if (!document.getElementById('drawerBackdrop').classList.contains('hidden')) closeTaskDrawer();
         else if (!backupDropdown.classList.contains('hidden')) backupDropdown.classList.add('hidden');
-        else capApp.exitApp();
+        else return false;
+        return true;
+      }
+
+      // Przycisk Wstecz w Androidzie: zamyka wierzchnią warstwę, inaczej wychodzi z aplikacji
+      const capApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+      if (capApp) capApp.addListener('backButton', () => {
+        if (!closeTopLayer()) capApp.exitApp();
       });
 
       const importInput = document.getElementById('importJsonInput');
@@ -2262,10 +2273,7 @@
       document.getElementById('closeDrawerBtn').addEventListener('click', closeTaskDrawer);
       document.getElementById('drawerBackdrop').addEventListener('click', closeTaskDrawer);
       document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') {
-          closeTaskDrawer();
-          document.getElementById('modalBackdrop').classList.add('hidden');
-        }
+        if (e.key === 'Escape') closeTopLayer();
       });
 
       renderAll();
