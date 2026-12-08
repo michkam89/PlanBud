@@ -4,10 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PlanBud — Dziennik i harmonogram budowy</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <style>
+    @font-face { font-family: 'Inter'; font-style: normal; font-weight: 100 900; font-display: swap; src: url(vendor/inter-latin-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+    @font-face { font-family: 'Inter'; font-style: normal; font-weight: 100 900; font-display: swap; src: url(vendor/inter-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+  </style>
+  <script src="vendor/tailwind.js"></script>
   <script>
     tailwind.config = {
       theme: {
@@ -145,10 +149,7 @@
             <button id="importJsonBtn" type="button" class="w-full text-left px-3 py-2 rounded-lg text-sm hover:bg-[#F6F5F1] font-medium">
               Import JSON
             </button>
-            <div class="my-1 border-t border-[#E2DFD7]"></div>
-            <button id="resetDemoBtn" type="button" class="w-full text-left px-3 py-2 rounded-lg text-sm hover:bg-red-50 text-red-700 font-medium">
-              Reset danych przykładowych
-            </button>
+            <div id="appVersion" class="px-3 pt-1.5 pb-1 text-xs text-[#5F636E] border-t border-[#E2DFD7] mt-1"></div>
           </div>
           <input id="importJsonInput" type="file" accept="application/json,.json" class="hidden" />
         </div>
@@ -327,293 +328,116 @@
       }
 
       /* =========================================================================
-       * DANE STARTOWE — BUDOWA DOMU JEDNORODZINNEGO
-       * ========================================================================= */
-      function buildSeedState() {
-        const base = todayIso();
-        const d = (offset) => addDays(base, offset);
-
-        const milestones = [
-          { id: 'ms_sso', title: 'Stan surowy zamknięty', targetDate: d(-1) },
-          { id: 'ms_inst', title: 'Instalacje i tynki gotowe', targetDate: d(14) },
-          { id: 'ms_odb', title: 'Gotowość do odbiorów i wykończenia', targetDate: d(31) }
-        ];
-
-        const tasks = [
-          {
-            id: 't_wieniec',
-            title: 'Wieniec i ścianki działowe poddasza',
-            description: 'Murowanie działówek z silikatu 12 cm, dylatacje pod stropem i kotwienie do ścian nośnych.',
-            trade: 'Stan surowy',
-            crew: 'Mur-Bud (Kowalski)',
-            status: 'done',
-            priority: 'wysoki',
-            startDate: d(-16),
-            endDate: d(-9),
-            milestoneId: 'ms_sso',
-            isMilestone: false,
-            manualProgress: 100,
-            subtasks: [
-              { id: 's1', title: 'Tyczenie ścianek laserem', done: true },
-              { id: 's2', title: 'Murowanie i nadproża drzwiowe', done: true },
-              { id: 's3', title: 'Pianowanie styku ze stropem', done: true }
-            ],
-            dependencies: [],
-            blockers: []
-          },
-          {
-            id: 't_dach',
-            title: 'Membrana, łaty i blachodachówka na rąbek',
-            description: 'Pełne obróbki komina, pas nadrynnowy i montaż orynnowania stalowego.',
-            trade: 'Dach',
-            crew: 'Dach-Pro (Nowak)',
-            status: 'done',
-            priority: 'krytyczny',
-            startDate: d(-10),
-            endDate: d(-3),
-            milestoneId: 'ms_sso',
-            isMilestone: false,
-            manualProgress: 100,
-            subtasks: [
-              { id: 's4', title: 'Membrana paroprzepuszczalna i kontrłaty', done: true },
-              { id: 's5', title: 'Obróbka komina i wyłazu', done: true },
-              { id: 's6', title: 'Panele na rąbek + rynny', done: true }
-            ],
-            dependencies: ['t_wieniec'],
-            blockers: []
-          },
-          {
-            id: 't_ms_sso',
-            title: 'Kamień milowy: Stan surowy zamknięty',
-            description: 'Weryfikacja szczelności stolarki, dachu i protokół przekazania pod instalacje.',
-            trade: 'Odbiory',
-            crew: 'Kierownik budowy',
-            status: 'done',
-            priority: 'krytyczny',
-            startDate: d(-1),
-            endDate: d(-1),
-            milestoneId: 'ms_sso',
-            isMilestone: true,
-            manualProgress: 100,
-            subtasks: [],
-            dependencies: ['t_dach'],
-            blockers: []
-          },
-          {
-            id: 't_ele_bruzdy',
-            title: 'Bruzdy elektryczne i okablowanie obwodów',
-            description: 'Obwody gniazd, oświetlenia, rolet oraz peszle pod PV i ładowarkę w garażu.',
-            trade: 'Elektryka',
-            crew: 'Volt-Tech (Zieliński)',
-            status: 'in_progress',
-            priority: 'wysoki',
-            startDate: d(0),
-            endDate: d(5),
-            milestoneId: 'ms_inst',
-            isMilestone: false,
-            manualProgress: 50,
-            subtasks: [
-              { id: 's7', title: 'Trasowanie puszek na parterze', done: true },
-              { id: 's8', title: 'Bruzdy i przewody gniazdowe', done: true },
-              { id: 's9', title: 'Obwody oświetleniowe i schodowe', done: false },
-              { id: 's10', title: 'Dokumentacja zdjęciowa przed tynkiem', done: false }
-            ],
-            dependencies: ['t_ms_sso'],
-            blockers: []
-          },
-          {
-            id: 't_rozdzielnica',
-            title: 'Montaż rozdzielnicy głównej i uziomu',
-            description: 'Osadzenie rozdzielnicy podtynkowej 4x24, szyny wyrównawcze i pomiar rezystancji.',
-            trade: 'Elektryka',
-            crew: 'Volt-Tech (Zieliński)',
-            status: 'blocked',
-            priority: 'krytyczny',
-            startDate: d(2),
-            endDate: d(6),
-            milestoneId: 'ms_inst',
-            isMilestone: false,
-            manualProgress: 20,
-            subtasks: [
-              { id: 's11', title: 'Wnęka i bednarka w kotłowni', done: true },
-              { id: 's12', title: 'Osadzenie obudowy i aparatury', done: false },
-              { id: 's13', title: 'Opis obwodów', done: false }
-            ],
-            dependencies: ['t_ms_sso'],
-            blockers: [
-              {
-                id: 'blk_rozdz',
-                title: 'Brak rozdzielnicy podtynkowej 4x24 z hurtowni (opóźnienie dostawy)',
-                category: 'Materiał',
-                owner: 'Inwestor / Hurtownia',
-                resolved: false,
-                createdAt: d(-1)
-              }
-            ]
-          },
-          {
-            id: 't_wodkan',
-            title: 'Podejścia WOD-KAN i stelaże podtynkowe',
-            description: 'Piony kanalizacyjne, podejścia wody ciepłej/zimnej i kotwienie stelaży WC.',
-            trade: 'Hydraulika',
-            crew: 'Hydro-Install (Mazur)',
-            status: 'in_progress',
-            priority: 'wysoki',
-            startDate: d(0),
-            endDate: d(4),
-            milestoneId: 'ms_inst',
-            isMilestone: false,
-            manualProgress: 65,
-            subtasks: [
-              { id: 's14', title: 'Piony i odpowietrzenie dachu', done: true },
-              { id: 's15', title: 'Stelaże WC w 2 łazienkach', done: true },
-              { id: 's16', title: 'Izolacja otuliną PE', done: false }
-            ],
-            dependencies: ['t_ms_sso'],
-            blockers: []
-          },
-          {
-            id: 't_proba_wod',
-            title: 'Próba szczelności instalacji WOD-KAN',
-            description: 'Próba ciśnieniowa wody 6 bar oraz zalanie podejść kanalizacji przed zakryciem.',
-            trade: 'Hydraulika',
-            crew: 'Hydro-Install (Mazur)',
-            status: 'todo',
-            priority: 'krytyczny',
-            startDate: d(5),
-            endDate: d(6),
-            milestoneId: 'ms_inst',
-            isMilestone: false,
-            manualProgress: 0,
-            subtasks: [
-              { id: 's17', title: 'Manometr na 24h i kontrola złączek', done: false },
-              { id: 's18', title: 'Podpis kierownika w dzienniku', done: false }
-            ],
-            dependencies: ['t_wodkan'],
-            blockers: []
-          },
-          {
-            id: 't_tynki',
-            title: 'Tynki gipsowe maszynowe + CW w łazienkach',
-            description: 'Gruntowanie podłoży, narożniki aluminiowe, listwy przyokienne APU i zatarcie.',
-            trade: 'Tynki i wylewki',
-            crew: 'Tynk-Mix (Wójcik)',
-            status: 'todo',
-            priority: 'wysoki',
-            // Celowy drobny konflikt technologiczny: startDate <= endDate poprzedników (d(5) <= d(6))
-            startDate: d(5),
-            endDate: d(13),
-            milestoneId: 'ms_inst',
-            isMilestone: false,
-            manualProgress: 0,
-            subtasks: [
-              { id: 's19', title: 'Oklejenie okien i listwy APU', done: false },
-              { id: 's20', title: 'Tynk cementowo-wapienny w łazienkach', done: false },
-              { id: 's21', title: 'Tynk gipsowy na pokojach i kontrola łatą 2 m', done: false }
-            ],
-            dependencies: ['t_ele_bruzdy', 't_proba_wod'],
-            blockers: []
-          },
-          {
-            id: 't_podlogowka',
-            title: 'Styropian podłogowy i pętle podłogówki',
-            description: 'Dwie warstwy EPS 100 na mijankę, folia z rastrem, dylatacje brzegowe i rozdzielacz.',
-            trade: 'Hydraulika',
-            crew: 'Hydro-Install (Mazur)',
-            status: 'todo',
-            priority: 'wysoki',
-            startDate: d(14),
-            endDate: d(19),
-            milestoneId: 'ms_odb',
-            isMilestone: false,
-            manualProgress: 0,
-            subtasks: [
-              { id: 's22', title: 'Wyrównanie chudziaka i papa/folia', done: false },
-              { id: 's23', title: 'Układ EPS + taśmy dylatacyjne', done: false },
-              { id: 's24', title: 'Pętle PEX i próba ciśnieniowa', done: false }
-            ],
-            dependencies: ['t_tynki'],
-            blockers: []
-          },
-          {
-            id: 't_wylewka',
-            title: 'Wylewka anhydrytowa z wygrzewaniem wstępnym',
-            description: 'Kontrola wilgotności podłoża i poziomów reperowych przed wylaniem anhydrytu.',
-            trade: 'Tynki i wylewki',
-            crew: 'Jastrych-Lab (Kamiński)',
-            status: 'blocked',
-            priority: 'krytyczny',
-            startDate: d(20),
-            endDate: d(24),
-            milestoneId: 'ms_odb',
-            isMilestone: false,
-            manualProgress: 0,
-            subtasks: [
-              { id: 's25', title: 'Pomiar wilgotności CM i szczelność folii', done: false },
-              { id: 's26', title: 'Wylanie i odpowietrzenie sztangą', done: false },
-              { id: 's27', title: 'Szlifowanie mleczka po związaniu', done: false }
-            ],
-            dependencies: ['t_tynki', 't_podlogowka'],
-            blockers: [
-              {
-                id: 'blk_wilg',
-                title: 'Podwyższona wilgotność podłoża w strefie tarasu — wymagane osuszanie',
-                category: 'Pogoda',
-                owner: 'Kierownik budowy',
-                resolved: false,
-                createdAt: base
-              }
-            ]
-          },
-          {
-            id: 't_gk_poddasze',
-            title: 'Zabudowa G-K skosów i wełna 25 cm',
-            description: 'Wełna między i pod krokwiami, paroizolacja sklejona taśmą systemową, stelaż krzyżowy.',
-            trade: 'Wykończeniówka',
-            crew: 'DryWall Studio (Lewandowski)',
-            status: 'review',
-            priority: 'średni',
-            startDate: d(25),
-            endDate: d(30),
-            milestoneId: 'ms_odb',
-            isMilestone: false,
-            manualProgress: 85,
-            subtasks: [
-              { id: 's28', title: 'Ułożenie wełny i sznurkowanie', done: true },
-              { id: 's29', title: 'Paroizolacja i test szczelności taśm', done: true },
-              { id: 's30', title: 'Spoinowanie Q2 z taśmą fizelinową', done: false }
-            ],
-            dependencies: ['t_wylewka'],
-            blockers: []
-          }
-        ];
-
-        return {
-          projectName: 'Dom jednorodzinny — ul. Sosnowa 14',
-          activeView: 'kanban',
-          ganttScale: 'day',
-          filters: {
-            search: '',
-            trade: '',
-            crew: '',
-            milestoneId: '',
-            onlyBlocked: false
-          },
-          milestones,
-          tasks
-        };
-      }
-
-      /* =========================================================================
        * STAN APLIKACJI I PERSYSTENCJA
        * ========================================================================= */
       let state = loadState();
+      let lastSaved = structuredClone(state);
       let selectedTaskId = null;
 
+      // <merge-core>
+      // Czyste funkcje: znaczniki zmian (updatedAt, nagrobki w deleted) i scalanie dwóch stanów.
+      function stamp(x) { return x.updatedAt || 0; }
+
+      // JSON elementu bez updatedAt; dla zadania także bez subtasks i blockers.
+      function ownJson(x) {
+        const { updatedAt, subtasks, blockers, ...own } = x;
+        return JSON.stringify(own);
+      }
+
+      function stampChanges(prev, next, now) {
+        if (prev === null) return next;
+        const before = new Map(); // id -> [JSON własny, najwyższy znacznik elementu (zadanie: wraz z dziećmi)]
+        for (const m of prev.milestones || []) before.set(m.id, [ownJson(m), stamp(m)]);
+        for (const t of prev.tasks || []) {
+          const kids = [...(t.subtasks || []), ...(t.blockers || [])];
+          before.set(t.id, [ownJson(t), Math.max(stamp(t), ...kids.map(stamp))]);
+          for (const c of kids) before.set(c.id, [ownJson(c), stamp(c)]);
+        }
+        const seen = new Set();
+        const touch = (x) => {
+          seen.add(x.id);
+          const b = before.get(x.id);
+          // Edycja zawsze dostaje znacznik większy od poprzedniego, nawet gdy zegar urządzenia się cofnął.
+          return b && b[0] === ownJson(x) ? { ...x } : { ...x, updatedAt: Math.max(now, (b ? b[1] : 0) + 1) };
+        };
+        const milestones = (next.milestones || []).map(touch);
+        const tasks = (next.tasks || []).map((t) => ({
+          ...touch(t),
+          subtasks: (t.subtasks || []).map(touch),
+          blockers: (t.blockers || []).map(touch)
+        }));
+        const deleted = { ...(next.deleted || {}) };
+        for (const id of before.keys()) if (!seen.has(id)) deleted[id] = now;
+        return { ...next, milestones, tasks, deleted };
+      }
+
+      // Scala listy po id. Wygrywa największy znacznik; remis: local > nagrobek > incoming.
+      // effStamp: znacznik do porównania z nagrobkiem; combine(l, i): wersja wynikowa.
+      function mergeById(locals, incomings, deleted, counts, effStamp, combine, countUpdated) {
+        const inc = new Map(incomings.map((x) => [x.id, x]));
+        const localIds = new Set(locals.map((x) => x.id));
+        const out = [];
+        const take = (l, i) => {
+          const id = (l || i).id;
+          const tomb = Object.hasOwn(deleted, id) ? deleted[id] : -Infinity;
+          const alive = (l && effStamp(l) >= tomb) || (i && effStamp(i) > tomb);
+          if (!alive) { if (l) counts.removed++; return; }
+          const merged = combine(l, i);
+          if (!l) counts.added++;
+          else if (countUpdated && ownJson(merged) !== ownJson(l)) counts.updated++;
+          out.push(merged);
+        };
+        for (const l of locals) take(l, inc.get(l.id) || null);
+        for (const i of incomings) if (!localIds.has(i.id)) take(null, i);
+        return out;
+      }
+
+      function newer(l, i) { return { ...(!i || (l && stamp(l) >= stamp(i)) ? l : i) }; }
+
+      function mergeStates(local, incoming) {
+        const deleted = { ...(local.deleted || {}) };
+        for (const [id, ms] of Object.entries(incoming.deleted || {})) deleted[id] = Math.max(deleted[id] || 0, ms);
+        const counts = { added: 0, updated: 0, removed: 0 };
+        const taskStamp = (t) => Math.max(stamp(t), ...(t.subtasks || []).map(stamp), ...(t.blockers || []).map(stamp));
+        const milestones = mergeById(local.milestones || [], incoming.milestones || [], deleted, counts, stamp, newer, true);
+        const merged = mergeById(local.tasks || [], incoming.tasks || [], deleted, counts, taskStamp, (l, i) => {
+          // Dzieci nowego zadania liczą się razem z nim (jedno added).
+          const childCounts = l ? counts : { added: 0, updated: 0, removed: 0 };
+          const children = (key) => mergeById((l && l[key]) || [], (i && i[key]) || [], deleted, childCounts, stamp, newer, true);
+          const own = newer(l, i);
+          // Zadanie, które przetrwało nagrobek, dostaje znacznik swojego najnowszego dziecka,
+          // żeby nie zniknęło po usunięciu tego dziecka.
+          if (Object.hasOwn(deleted, own.id)) own.updatedAt = Math.max(...[l, i].filter(Boolean).map(taskStamp));
+          return { ...own, subtasks: children('subtasks'), blockers: children('blockers') };
+        }, false);
+        const ids = new Set(merged.map((t) => t.id));
+        const localTasks = new Map((local.tasks || []).map((t) => [t.id, t]));
+        const tasks = merged.map((t) => {
+          const out = { ...t, dependencies: (t.dependencies || []).filter((d) => ids.has(d)) };
+          const l = localTasks.get(t.id);
+          if (l && ownJson(out) !== ownJson(l)) counts.updated++;
+          return out;
+        });
+        const state = {
+          ...local,
+          projectName: local.projectName || incoming.projectName || '',
+          milestones,
+          tasks,
+          deleted
+        };
+        return { state, ...counts };
+      }
+      // </merge-core>
+
       function normalizeState(raw) {
-        const seed = buildSeedState();
-        if (!raw || typeof raw !== 'object') return seed;
-        const milestones = Array.isArray(raw.milestones) ? raw.milestones : seed.milestones;
+        if (!raw || typeof raw !== 'object') raw = {};
+        const stampOf = (x) => Number(x.updatedAt) || 0;
+        const milestones = Array.isArray(raw.milestones) ? raw.milestones.map((m) => ({
+          id: String(m.id || uid('ms')),
+          title: String(m.title || ''),
+          targetDate: /^\d{4}-\d{2}-\d{2}$/.test(m.targetDate) ? m.targetDate : todayIso(),
+          updatedAt: stampOf(m)
+        })) : [];
         const tasks = Array.isArray(raw.tasks) ? raw.tasks.map((t) => ({
           id: String(t.id || uid('t')),
           title: String(t.title || 'Bez tytułu'),
@@ -630,7 +454,8 @@
           subtasks: Array.isArray(t.subtasks) ? t.subtasks.map((s) => ({
             id: String(s.id || uid('sub')),
             title: String(s.title || ''),
-            done: Boolean(s.done)
+            done: Boolean(s.done),
+            updatedAt: stampOf(s)
           })) : [],
           dependencies: Array.isArray(t.dependencies) ? [...new Set(t.dependencies.map(String))] : [],
           blockers: Array.isArray(t.blockers) ? t.blockers.map((b) => ({
@@ -639,9 +464,11 @@
             category: BLOCKER_CATEGORIES.includes(b.category) ? b.category : 'Materiał',
             owner: String(b.owner || 'Kierownik budowy'),
             resolved: Boolean(b.resolved),
-            createdAt: /^\d{4}-\d{2}-\d{2}$/.test(b.createdAt) ? b.createdAt : todayIso()
-          })) : []
-        })) : seed.tasks;
+            createdAt: /^\d{4}-\d{2}-\d{2}$/.test(b.createdAt) ? b.createdAt : todayIso(),
+            updatedAt: stampOf(b)
+          })) : [],
+          updatedAt: stampOf(t)
+        })) : [];
 
         tasks.forEach((t) => {
           if (t.isMilestone) {
@@ -652,7 +479,7 @@
         });
 
         return {
-          projectName: String(raw.projectName || seed.projectName),
+          projectName: String(raw.projectName || 'Moja budowa'),
           activeView: ['kanban', 'gantt', 'milestones'].includes(raw.activeView) ? raw.activeView : 'kanban',
           ganttScale: ['day', 'week', 'month'].includes(raw.ganttScale) ? raw.ganttScale : 'day',
           filters: {
@@ -663,21 +490,37 @@
             onlyBlocked: Boolean(raw.filters?.onlyBlocked)
           },
           milestones,
-          tasks
+          tasks,
+          deleted: Object.fromEntries(Object.entries(raw.deleted && typeof raw.deleted === 'object' ? raw.deleted : {})
+            .map(([id, ms]) => [id, Number(ms) || 0]))
         };
       }
 
       function loadState() {
         try {
           const raw = localStorage.getItem(STORAGE_KEY);
-          if (!raw) return buildSeedState();
-          return normalizeState(JSON.parse(raw));
+          return normalizeState(raw ? JSON.parse(raw) : {});
         } catch {
-          return buildSeedState();
+          // Uszkodzone dane: kopia zapasowa, żeby kolejny zapis ich nie nadpisał bezpowrotnie.
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) try { localStorage.setItem(STORAGE_KEY + '_uszkodzone_' + Date.now(), raw); } catch {}
+          return normalizeState({});
         }
       }
 
       function saveState() {
+        // Znaczniki wpisujemy w żywe obiekty (nie podmieniamy state), bo szuflada i modale
+        // trzymają referencje do zadań i edytują je po zapisie.
+        const next = stampChanges(lastSaved, state, Date.now());
+        const put = (xs, ys) => xs.forEach((x, i) => { x.updatedAt = ys[i].updatedAt; });
+        put(state.milestones, next.milestones);
+        put(state.tasks, next.tasks);
+        state.tasks.forEach((t, i) => {
+          put(t.subtasks, next.tasks[i].subtasks);
+          put(t.blockers, next.tasks[i].blockers);
+        });
+        state.deleted = next.deleted;
+        lastSaved = structuredClone(state);
         try {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
         } catch {
@@ -896,6 +739,9 @@
           setTimeout(() => el.remove(), 220);
         }, 3200);
       }
+
+      const APP_VERSION = 'dev'; // CI podmienia na numer wydania
+      document.getElementById('appVersion').textContent = `Wersja ${APP_VERSION}`;
 
       function openChoiceModal({ title, message, actions }) {
         const backdrop = document.getElementById('modalBackdrop');
@@ -1211,6 +1057,9 @@
         });
 
         container.innerHTML = '';
+        if (!state.tasks.length) {
+          container.insertAdjacentHTML('beforeend', `<div class="mb-3 rounded-2xl border border-dashed border-[#D6D1C6] bg-white p-5 text-center text-sm text-[#5F636E]">Dodaj pierwsze zadanie albo zaimportuj kopię z drugiego urządzenia</div>`);
+        }
         container.appendChild(board);
       }
 
@@ -2237,7 +2086,7 @@
       }
 
       document.getElementById('projectNameInput').addEventListener('change', (e) => {
-        state.projectName = e.target.value.trim() || 'PlanBud — Budowa';
+        state.projectName = e.target.value.trim() || 'Moja budowa';
         saveState();
       });
 
@@ -2303,16 +2152,37 @@
         }
       });
 
-      document.getElementById('exportJsonBtn').addEventListener('click', () => {
+      document.getElementById('exportJsonBtn').addEventListener('click', async () => {
         backupDropdown.classList.add('hidden');
-        const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
+        const name = `planbud-${todayIso()}.json`;
+        const json = JSON.stringify(state, null, 2);
+        const plugins = window.Capacitor && window.Capacitor.Plugins;
+        if (plugins && plugins.Filesystem && plugins.Share) {
+          try {
+            const { uri } = await plugins.Filesystem.writeFile({ path: name, data: json, directory: 'CACHE', encoding: 'utf8' });
+            await plugins.Share.share({ title: name, files: [uri] });
+          } catch (e) {
+            if (!/cancel/i.test((e && e.message) || '')) showToast('Nie udało się zapisać kopii: ' + ((e && e.message) || ''), 'error');
+          }
+          return;
+        }
+        const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
         const a = document.createElement('a');
         a.href = url;
-        a.download = `planbud-${todayIso()}.json`;
+        a.download = name;
         a.click();
         URL.revokeObjectURL(url);
         showToast('Wyeksportowano kopię JSON.', 'success');
+      });
+
+      // Przycisk Wstecz w Androidzie: zamyka okno wyboru, panel zadania, menu Kopia; inaczej wychodzi z aplikacji
+      const capApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+      if (capApp) capApp.addListener('backButton', () => {
+        const modal = document.getElementById('modalBackdrop');
+        if (!modal.classList.contains('hidden')) modal.classList.add('hidden');
+        else if (!document.getElementById('drawerBackdrop').classList.contains('hidden')) closeTaskDrawer();
+        else if (!backupDropdown.classList.contains('hidden')) backupDropdown.classList.add('hidden');
+        else capApp.exitApp();
       });
 
       const importInput = document.getElementById('importJsonInput');
@@ -2327,11 +2197,19 @@
         reader.onload = () => {
           try {
             const parsed = JSON.parse(String(reader.result || ''));
-            state = normalizeState(parsed);
+            const incoming = normalizeState(parsed);
+            const { state: merged, added, updated, removed } = mergeStates(state, incoming);
+            // Świeże urządzenie (pusty harmonogram) bierze nazwę projektu z importu.
+            if (!state.tasks.length && !state.milestones.length && parsed?.projectName) merged.projectName = incoming.projectName;
+            state = merged;
+            // Scalone znaczniki zostają: zapis nie widzi zmian względem lastSaved.
+            lastSaved = structuredClone(merged);
             closeTaskDrawer();
             saveState();
             renderAll();
-            showToast('Zaimportowano harmonogram z JSON.', 'success');
+            showToast(added || updated || removed
+              ? `Zaimportowano: +${added} nowe, ${updated} zmienione, ${removed} usunięte.`
+              : 'Import: bez zmian.', 'success');
           } catch {
             showToast('Nieprawidłowy plik JSON.', 'error');
           } finally {
@@ -2339,28 +2217,6 @@
           }
         };
         reader.readAsText(file);
-      });
-
-      document.getElementById('resetDemoBtn').addEventListener('click', () => {
-        backupDropdown.classList.add('hidden');
-        openChoiceModal({
-          title: 'Przywrócić dane przykładowe?',
-          message: 'Bieżący harmonogram zostanie zastąpiony startowym planem budowy domu jednorodzinnego.',
-          actions: [
-            { label: 'Anuluj' },
-            {
-              label: 'Resetuj',
-              className: 'px-3.5 py-2 rounded-xl text-sm font-semibold bg-red-600 hover:bg-red-700 text-white',
-              onClick: () => {
-                state = buildSeedState();
-                closeTaskDrawer();
-                saveState();
-                renderAll();
-                showToast('Przywrócono dane przykładowe.', 'info');
-              }
-            }
-          ]
-        });
       });
 
       document.getElementById('closeDrawerBtn').addEventListener('click', closeTaskDrawer);
@@ -2374,6 +2230,9 @@
 
       renderAll();
     })();
+    if (!window.Capacitor && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
   </script>
 </body>
 </html>

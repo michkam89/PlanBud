@@ -19,7 +19,10 @@ jobs:
       - uses: actions/checkout@v4
 
       - if: github.event.action != 'closed'
-        run: mkdir _site && cp planbud_harmonogram_i_kontrola_budowy.html _site/index.html
+        run: |
+          cp -r app _site
+          sed -i "s/const STORAGE_KEY = 'planbud_state_v1';/const STORAGE_KEY = 'planbud_preview_v1';/" _site/index.html
+          grep -q "const STORAGE_KEY = 'planbud_preview_v1';" _site/index.html
 
       # Publikuje do pr-preview/pr-<n>/, komentuje link w PR, po zamknięciu usuwa
       - uses: rossjrw/pr-preview-action@v1
