@@ -346,16 +346,19 @@
 
       function stampChanges(prev, next, now) {
         if (prev === null) return next;
-        const before = new Map();
-        for (const m of prev.milestones || []) before.set(m.id, ownJson(m));
+        const before = new Map(); // id -> [JSON własny, najwyższy znacznik elementu (zadanie: wraz z dziećmi)]
+        for (const m of prev.milestones || []) before.set(m.id, [ownJson(m), stamp(m)]);
         for (const t of prev.tasks || []) {
-          before.set(t.id, ownJson(t));
-          for (const c of [...(t.subtasks || []), ...(t.blockers || [])]) before.set(c.id, ownJson(c));
+          const kids = [...(t.subtasks || []), ...(t.blockers || [])];
+          before.set(t.id, [ownJson(t), Math.max(stamp(t), ...kids.map(stamp))]);
+          for (const c of kids) before.set(c.id, [ownJson(c), stamp(c)]);
         }
         const seen = new Set();
         const touch = (x) => {
           seen.add(x.id);
-          return before.get(x.id) === ownJson(x) ? { ...x } : { ...x, updatedAt: now };
+          const b = before.get(x.id);
+          // Edycja zawsze dostaje znacznik większy od poprzedniego, nawet gdy zegar urządzenia się cofnął.
+          return b && b[0] === ownJson(x) ? { ...x } : { ...x, updatedAt: Math.max(now, (b ? b[1] : 0) + 1) };
         };
         const milestones = (next.milestones || []).map(touch);
         const tasks = (next.tasks || []).map((t) => ({
@@ -498,6 +501,9 @@
           const raw = localStorage.getItem(STORAGE_KEY);
           return normalizeState(raw ? JSON.parse(raw) : {});
         } catch {
+          // Uszkodzone dane: kopia zapasowa, żeby kolejny zapis ich nie nadpisał bezpowrotnie.
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) try { localStorage.setItem(STORAGE_KEY + '_uszkodzone_' + Date.now(), raw); } catch {}
           return normalizeState({});
         }
       }

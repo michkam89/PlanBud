@@ -221,3 +221,21 @@ test('mergeStates: deleted to unia z maksimum', () => {
   const m = mergeStates(st({ deleted: { a: 1, b: 9 } }), st({ deleted: { b: 3, c: 4 } }));
   assert.deepEqual(m.state.deleted, { a: 1, b: 9, c: 4 });
 });
+
+test('stampChanges: edycja po zegarze wstecz → updatedAt = poprzedni + 1', () => {
+  const prev = st({ tasks: [task('t1', { updatedAt: 1000 })] });
+  const next = clone(prev);
+  next.tasks[0].title = 'Nowy';
+  assert.equal(stampChanges(prev, next, 500).tasks[0].updatedAt, 1001);
+  assert.equal(stampChanges(prev, next, 2000).tasks[0].updatedAt, 2000);
+});
+
+test('merge: import pliku z zegara „do przodu”, lokalna edycja, ponowny import → wygrywa edycja', () => {
+  const incoming = st({ tasks: [task('t1', { title: 'Z pliku', updatedAt: 1000 })] });
+  const local0 = mergeStates(st(), incoming).state;
+  const edited = clone(local0);
+  edited.tasks[0].title = 'Moja edycja';
+  const local1 = stampChanges(local0, edited, 500);
+  const m = mergeStates(local1, incoming);
+  assert.equal(m.state.tasks[0].title, 'Moja edycja');
+});
