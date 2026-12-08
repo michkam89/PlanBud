@@ -3,7 +3,7 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 ## What this is
-"PlanBud": a construction diary and schedule, used on a phone at the site and on a desktop. UI and docs are in Polish. No build tooling, package.json or linter. The whole app is `app/index.html` (inline JS; Tailwind 3.4.17 Play script and Inter woff2 vendored in `app/vendor/`, so it works offline), plus PWA files: `app/manifest.json`, `app/sw.js` (network-first with cache fallback, cache `planbud-v1`) and icons. The only tests cover the pure functions in the `// <merge-core>` block of `app/index.html` (`tests/merge.test.mjs`): `TZ=Europe/Warsaw node --test tests/*.test.mjs` (Node 22+, no dependencies). The check `tests` (`.github/workflows/tests.yml`) runs on every PR and on push to `main`.
+"PlanBud": a construction diary and schedule, used on a phone at the site and on a desktop. UI and docs are in Polish. No build tooling, package.json or linter. The whole app is `app/index.html` (inline JS; Tailwind 3.4.17 Play script and Inter woff2 vendored in `app/vendor/`, so it works offline), plus PWA files: `app/manifest.json`, `app/sw.js` (network-first with cache fallback, cache `planbud-v1`) and icons. The only tests cover the pure functions in the `// <merge-core>` and `// <schedule-core>` blocks of `app/index.html` (`tests/merge.test.mjs`, `tests/schedule.test.mjs`); each test extracts its block by these markers: `TZ=Europe/Warsaw node --test tests/*.test.mjs` (Node 22+, no dependencies). The check `tests` (`.github/workflows/tests.yml`) runs on every PR and on push to `main`.
 
 ## Local preview
 ```bash
