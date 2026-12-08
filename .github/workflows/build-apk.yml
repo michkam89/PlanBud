@@ -3,8 +3,8 @@ name: Build Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [ main, feature/android ]
-    paths: [ 'app/**', '.github/workflows/build-apk.yml' ]   # tylko zmiany w aplikacji wydają nowe APK
+    branches: [ main ]
+    paths: [ 'app/**' ]   # tylko zmiany w aplikacji wydają nowe APK
 
 permissions:
   contents: write
