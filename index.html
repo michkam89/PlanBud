@@ -1,0 +1,2379 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PlanBud — Dziennik i harmonogram budowy</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            site: {
+              bg: '#F6F5F1',
+              card: '#FFFFFF',
+              border: '#E2DFD7',
+              ink: '#181A1F',
+              muted: '#5F636E',
+              accent: '#D95D1E',
+              accentHover: '#BF4E15',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    /* Bazowe ustawienia techniczne dziennika budowy */
+    html, body {
+      background-color: #F6F5F1;
+      color: #181A1F;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    /* Subtelna siatka techniczna w tle nagłówka */
+    .blueprint-strip {
+      background-image: linear-gradient(to right, rgba(24, 26, 31, 0.03) 1px, transparent 1px),
+                        linear-gradient(to bottom, rgba(24, 26, 31, 0.03) 1px, transparent 1px);
+      background-size: 20px 20px;
+    }
+    /* Przeciąganie w Kanbanie */
+    .kanban-card.dragging {
+      opacity: 0.45;
+      transform: rotate(1deg);
+    }
+    .kanban-col.drag-over {
+      background-color: #EFECE4;
+      outline: 2px dashed #D95D1E;
+      outline-offset: -4px;
+    }
+    /* Uchwyty zmiany długości paska Gantta */
+    .gantt-handle {
+      touch-action: none;
+    }
+    .gantt-bar {
+      touch-action: none;
+      user-select: none;
+    }
+    /* Cienkie paski przewijania */
+    ::-webkit-scrollbar {
+      height: 8px;
+      width: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #EFECE4;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #C9C4B8;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #AEAA9D;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-[#D95D1E]/20 selection:text-[#181A1F]">
+
+  <!-- Górny pasek aplikacji -->
+  <header class="sticky top-0 z-30 bg-[#FFFFFF]/95 backdrop-blur border-b border-[#E2DFD7] blueprint-strip">
+    <div class="max-w-[1600px] mx-auto px-3 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+      <!-- Marka + edytowalna nazwa projektu -->
+      <div class="flex items-center gap-3 min-w-0 flex-1 sm:flex-initial">
+        <div class="w-10 h-10 rounded-xl bg-[#181A1F] text-white flex items-center justify-center shrink-0 shadow-sm border border-[#181A1F]">
+          <svg class="w-5 h-5 text-[#D95D1E]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 21h18" />
+            <path d="M5 21V8l7-5 7 5v13" />
+            <path d="M9 21v-6h6v6" />
+            <path d="M9 10h6" />
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <span class="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-[#D95D1E]/12 text-[#D95D1E]">PlanBud</span>
+            <span class="text-xs text-[#5F636E] hidden md:inline">Dziennik i harmonogram robót</span>
+          </div>
+          <input
+            id="projectNameInput"
+            type="text"
+            aria-label="Nazwa projektu"
+            class="mt-0.5 w-full sm:w-72 md:w-80 bg-transparent font-bold text-base sm:text-lg text-[#181A1F] rounded-lg px-1.5 -ml-1.5 py-0.5 border border-transparent hover:border-[#E2DFD7] focus:border-[#D95D1E] focus:bg-white focus:outline-none truncate"
+          />
+        </div>
+      </div>
+
+      <!-- Przełącznik widoków -->
+      <nav aria-label="Widoki harmonogramu" class="flex items-center bg-[#F6F5F1] p-1 rounded-xl border border-[#E2DFD7] w-full sm:w-auto justify-between sm:justify-start">
+        <button data-view="kanban" class="view-tab flex-1 sm:flex-initial px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition">
+          Kanban
+        </button>
+        <button data-view="gantt" class="view-tab flex-1 sm:flex-initial px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition">
+          Gantt
+        </button>
+        <button data-view="milestones" class="view-tab flex-1 sm:flex-initial px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition">
+          Kamienie i blokady
+        </button>
+      </nav>
+
+      <!-- Akcje główne i kopia zapasowa -->
+      <div class="flex items-center gap-2 w-full sm:w-auto justify-end">
+        <button id="newTaskBtn" class="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#D95D1E] hover:bg-[#BF4E15] text-white text-sm font-semibold shadow-sm transition">
+          <span>+ Nowe zadanie</span>
+        </button>
+
+        <div class="relative" id="backupMenuWrap">
+          <button id="backupMenuBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-white hover:bg-[#F6F5F1] border border-[#E2DFD7] text-sm font-medium text-[#181A1F] transition">
+            <span>Kopia</span>
+            <svg class="w-4 h-4 text-[#5F636E]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </button>
+          <div id="backupMenuDropdown" class="hidden absolute right-0 mt-2 w-56 rounded-xl bg-white border border-[#E2DFD7] shadow-lg p-1.5 z-40">
+            <button id="exportJsonBtn" type="button" class="w-full text-left px-3 py-2 rounded-lg text-sm hover:bg-[#F6F5F1] font-medium">
+              Eksport JSON
+            </button>
+            <button id="importJsonBtn" type="button" class="w-full text-left px-3 py-2 rounded-lg text-sm hover:bg-[#F6F5F1] font-medium">
+              Import JSON
+            </button>
+            <div class="my-1 border-t border-[#E2DFD7]"></div>
+            <button id="resetDemoBtn" type="button" class="w-full text-left px-3 py-2 rounded-lg text-sm hover:bg-red-50 text-red-700 font-medium">
+              Reset danych przykładowych
+            </button>
+          </div>
+          <input id="importJsonInput" type="file" accept="application/json,.json" class="hidden" />
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Główna zawartość -->
+  <main class="max-w-[1600px] w-full mx-auto px-3 sm:px-5 py-4 flex-1 flex flex-col gap-4">
+
+    <!-- 4 wskaźniki podsumowania -->
+    <section id="kpiStrip" class="grid grid-cols-2 lg:grid-cols-4 gap-3"></section>
+
+    <!-- Pasek filtrów -->
+    <section class="bg-white border border-[#E2DFD7] rounded-2xl p-3 flex flex-wrap items-center gap-2.5">
+      <div class="relative flex-1 min-w-[200px]">
+        <svg class="w-4 h-4 text-[#5F636E] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8" />
+          <path d="m21 21-4.3-4.3" />
+        </svg>
+        <input
+          id="searchInput"
+          type="search"
+          placeholder="Szukaj zadania, opisu, ekipy, blokera..."
+          class="w-full pl-9 pr-3 py-2 rounded-xl bg-[#F6F5F1] border border-[#E2DFD7] text-sm focus:bg-white focus:border-[#D95D1E] focus:outline-none"
+        />
+      </div>
+
+      <select id="tradeFilter" aria-label="Filtr branży" class="px-3 py-2 rounded-xl bg-[#F6F5F1] border border-[#E2DFD7] text-sm font-medium focus:bg-white focus:border-[#D95D1E] focus:outline-none">
+        <option value="">Wszystkie branże</option>
+      </select>
+
+      <select id="crewFilter" aria-label="Filtr ekipy" class="px-3 py-2 rounded-xl bg-[#F6F5F1] border border-[#E2DFD7] text-sm font-medium focus:bg-white focus:border-[#D95D1E] focus:outline-none">
+        <option value="">Wszystkie ekipy</option>
+      </select>
+
+      <select id="milestoneFilter" aria-label="Filtr kamienia milowego" class="px-3 py-2 rounded-xl bg-[#F6F5F1] border border-[#E2DFD7] text-sm font-medium focus:bg-white focus:border-[#D95D1E] focus:outline-none">
+        <option value="">Wszystkie kamienie milowe</option>
+      </select>
+
+      <label class="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-[#F6F5F1] border border-[#E2DFD7] text-sm font-medium cursor-pointer select-none">
+        <input id="onlyBlockedToggle" type="checkbox" class="rounded accent-red-600 w-4 h-4" />
+        <span>Tylko zablokowane</span>
+      </label>
+
+      <button id="clearFiltersBtn" type="button" class="hidden px-3 py-2 rounded-xl text-sm font-semibold text-[#D95D1E] hover:bg-[#D95D1E]/10 transition">
+        Wyczyść filtry
+      </button>
+    </section>
+
+    <!-- Kontener aktywnego widoku -->
+    <section id="viewContainer" class="flex-1 min-w-0"></section>
+  </main>
+
+  <!-- Panel boczny szczegółów zadania -->
+  <div id="drawerBackdrop" class="hidden fixed inset-0 bg-[#181A1F]/35 backdrop-blur-[1px] z-40"></div>
+  <aside
+    id="taskDrawer"
+    aria-label="Szczegóły zadania"
+    class="fixed top-0 right-0 h-full w-full max-w-xl bg-white border-l border-[#E2DFD7] shadow-2xl z-50 translate-x-full transition-transform duration-200 flex flex-col"
+  >
+    <div class="px-4 sm:px-5 py-3.5 border-b border-[#E2DFD7] flex items-center justify-between gap-3 bg-[#F6F5F1]/70">
+      <div class="flex items-center gap-2 min-w-0">
+        <span id="drawerBadge" class="text-xs font-bold px-2.5 py-1 rounded-lg bg-[#181A1F] text-white">Zadanie</span>
+        <span id="drawerIdLabel" class="text-xs text-[#5F636E] tabular-nums truncate"></span>
+      </div>
+      <button id="closeDrawerBtn" type="button" class="p-2 rounded-xl hover:bg-[#E2DFD7]/60 text-[#181A1F] transition" aria-label="Zamknij panel">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M18 6 6 18M6 6l12 12" />
+        </svg>
+      </button>
+    </div>
+    <div id="drawerBody" class="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5"></div>
+  </aside>
+
+  <!-- Modal potwierdzeń (bez alert/confirm) -->
+  <div id="modalBackdrop" class="hidden fixed inset-0 bg-[#181A1F]/40 z-50 flex items-center justify-center p-4">
+    <div class="bg-white border border-[#E2DFD7] rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4">
+      <div class="space-y-1.5">
+        <h3 id="modalTitle" class="text-base font-bold text-[#181A1F]"></h3>
+        <p id="modalMessage" class="text-sm text-[#5F636E] leading-relaxed"></p>
+      </div>
+      <div id="modalActions" class="flex flex-wrap items-center justify-end gap-2"></div>
+    </div>
+  </div>
+
+  <!-- Powiadomienia toast -->
+  <div id="toastStack" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] pointer-events-none"></div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      /* =========================================================================
+       * STAŁE DOMENOWE I SŁOWNIKI
+       * ========================================================================= */
+      const STORAGE_KEY = 'planbud_state_v1';
+
+      const TRADES = [
+        'Stan surowy',
+        'Dach',
+        'Elektryka',
+        'Hydraulika',
+        'Tynki i wylewki',
+        'Wykończeniówka',
+        'Odbiory'
+      ];
+
+      const STATUSES = [
+        { key: 'todo', label: 'Do zrobienia', badge: 'bg-stone-100 text-stone-700 border-stone-200', bar: '#78716C' },
+        { key: 'in_progress', label: 'W trakcie', badge: 'bg-blue-50 text-blue-700 border-blue-200', bar: '#2563EB' },
+        { key: 'blocked', label: 'Zablokowane', badge: 'bg-red-50 text-red-700 border-red-200', bar: '#DC2626' },
+        { key: 'review', label: 'Odbiór', badge: 'bg-amber-50 text-amber-800 border-amber-200', bar: '#D97706' },
+        { key: 'done', label: 'Zakończone', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200', bar: '#16A34A' }
+      ];
+
+      const PRIORITIES = [
+        { key: 'niski', label: 'Niski', cls: 'bg-stone-100 text-stone-600' },
+        { key: 'średni', label: 'Średni', cls: 'bg-blue-50 text-blue-700' },
+        { key: 'wysoki', label: 'Wysoki', cls: 'bg-amber-50 text-amber-800' },
+        { key: 'krytyczny', label: 'Krytyczny', cls: 'bg-red-50 text-red-700' }
+      ];
+
+      const BLOCKER_CATEGORIES = ['Materiał', 'Pogoda', 'Ekipa', 'Projekt', 'Odbiór'];
+
+      /* =========================================================================
+       * NARZĘDZIA DATY (UTC-bezpieczne YYYY-MM-DD)
+       * ========================================================================= */
+      function todayIso() {
+        const now = new Date();
+        const y = now.getFullYear();
+        const m = String(now.getMonth() + 1).padStart(2, '0');
+        const d = String(now.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+      }
+
+      function parseIso(iso) {
+        const [y, m, d] = (iso || todayIso()).split('-').map(Number);
+        return new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+      }
+
+      function formatIso(date) {
+        const y = date.getUTCFullYear();
+        const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+        const d = String(date.getUTCDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+      }
+
+      function addDays(iso, delta) {
+        const dt = parseIso(iso);
+        dt.setUTCDate(dt.getUTCDate() + delta);
+        return formatIso(dt);
+      }
+
+      function diffDays(startIso, endIso) {
+        return Math.round((parseIso(endIso) - parseIso(startIso)) / 86400000);
+      }
+
+      function formatShortPl(iso) {
+        if (!iso) return '—';
+        const [, m, d] = iso.split('-');
+        return `${d}.${m}`;
+      }
+
+      function uid(prefix) {
+        return `${prefix}_${Math.random().toString(36).slice(2, 8)}${Date.now().toString(36).slice(-3)}`;
+      }
+
+      function esc(str) {
+        return String(str ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      /* =========================================================================
+       * DANE STARTOWE — BUDOWA DOMU JEDNORODZINNEGO
+       * ========================================================================= */
+      function buildSeedState() {
+        const base = todayIso();
+        const d = (offset) => addDays(base, offset);
+
+        const milestones = [
+          { id: 'ms_sso', title: 'Stan surowy zamknięty', targetDate: d(-1) },
+          { id: 'ms_inst', title: 'Instalacje i tynki gotowe', targetDate: d(14) },
+          { id: 'ms_odb', title: 'Gotowość do odbiorów i wykończenia', targetDate: d(31) }
+        ];
+
+        const tasks = [
+          {
+            id: 't_wieniec',
+            title: 'Wieniec i ścianki działowe poddasza',
+            description: 'Murowanie działówek z silikatu 12 cm, dylatacje pod stropem i kotwienie do ścian nośnych.',
+            trade: 'Stan surowy',
+            crew: 'Mur-Bud (Kowalski)',
+            status: 'done',
+            priority: 'wysoki',
+            startDate: d(-16),
+            endDate: d(-9),
+            milestoneId: 'ms_sso',
+            isMilestone: false,
+            manualProgress: 100,
+            subtasks: [
+              { id: 's1', title: 'Tyczenie ścianek laserem', done: true },
+              { id: 's2', title: 'Murowanie i nadproża drzwiowe', done: true },
+              { id: 's3', title: 'Pianowanie styku ze stropem', done: true }
+            ],
+            dependencies: [],
+            blockers: []
+          },
+          {
+            id: 't_dach',
+            title: 'Membrana, łaty i blachodachówka na rąbek',
+            description: 'Pełne obróbki komina, pas nadrynnowy i montaż orynnowania stalowego.',
+            trade: 'Dach',
+            crew: 'Dach-Pro (Nowak)',
+            status: 'done',
+            priority: 'krytyczny',
+            startDate: d(-10),
+            endDate: d(-3),
+            milestoneId: 'ms_sso',
+            isMilestone: false,
+            manualProgress: 100,
+            subtasks: [
+              { id: 's4', title: 'Membrana paroprzepuszczalna i kontrłaty', done: true },
+              { id: 's5', title: 'Obróbka komina i wyłazu', done: true },
+              { id: 's6', title: 'Panele na rąbek + rynny', done: true }
+            ],
+            dependencies: ['t_wieniec'],
+            blockers: []
+          },
+          {
+            id: 't_ms_sso',
+            title: 'Kamień milowy: Stan surowy zamknięty',
+            description: 'Weryfikacja szczelności stolarki, dachu i protokół przekazania pod instalacje.',
+            trade: 'Odbiory',
+            crew: 'Kierownik budowy',
+            status: 'done',
+            priority: 'krytyczny',
+            startDate: d(-1),
+            endDate: d(-1),
+            milestoneId: 'ms_sso',
+            isMilestone: true,
+            manualProgress: 100,
+            subtasks: [],
+            dependencies: ['t_dach'],
+            blockers: []
+          },
+          {
+            id: 't_ele_bruzdy',
+            title: 'Bruzdy elektryczne i okablowanie obwodów',
+            description: 'Obwody gniazd, oświetlenia, rolet oraz peszle pod PV i ładowarkę w garażu.',
+            trade: 'Elektryka',
+            crew: 'Volt-Tech (Zieliński)',
+            status: 'in_progress',
+            priority: 'wysoki',
+            startDate: d(0),
+            endDate: d(5),
+            milestoneId: 'ms_inst',
+            isMilestone: false,
+            manualProgress: 50,
+            subtasks: [
+              { id: 's7', title: 'Trasowanie puszek na parterze', done: true },
+              { id: 's8', title: 'Bruzdy i przewody gniazdowe', done: true },
+              { id: 's9', title: 'Obwody oświetleniowe i schodowe', done: false },
+              { id: 's10', title: 'Dokumentacja zdjęciowa przed tynkiem', done: false }
+            ],
+            dependencies: ['t_ms_sso'],
+            blockers: []
+          },
+          {
+            id: 't_rozdzielnica',
+            title: 'Montaż rozdzielnicy głównej i uziomu',
+            description: 'Osadzenie rozdzielnicy podtynkowej 4x24, szyny wyrównawcze i pomiar rezystancji.',
+            trade: 'Elektryka',
+            crew: 'Volt-Tech (Zieliński)',
+            status: 'blocked',
+            priority: 'krytyczny',
+            startDate: d(2),
+            endDate: d(6),
+            milestoneId: 'ms_inst',
+            isMilestone: false,
+            manualProgress: 20,
+            subtasks: [
+              { id: 's11', title: 'Wnęka i bednarka w kotłowni', done: true },
+              { id: 's12', title: 'Osadzenie obudowy i aparatury', done: false },
+              { id: 's13', title: 'Opis obwodów', done: false }
+            ],
+            dependencies: ['t_ms_sso'],
+            blockers: [
+              {
+                id: 'blk_rozdz',
+                title: 'Brak rozdzielnicy podtynkowej 4x24 z hurtowni (opóźnienie dostawy)',
+                category: 'Materiał',
+                owner: 'Inwestor / Hurtownia',
+                resolved: false,
+                createdAt: d(-1)
+              }
+            ]
+          },
+          {
+            id: 't_wodkan',
+            title: 'Podejścia WOD-KAN i stelaże podtynkowe',
+            description: 'Piony kanalizacyjne, podejścia wody ciepłej/zimnej i kotwienie stelaży WC.',
+            trade: 'Hydraulika',
+            crew: 'Hydro-Install (Mazur)',
+            status: 'in_progress',
+            priority: 'wysoki',
+            startDate: d(0),
+            endDate: d(4),
+            milestoneId: 'ms_inst',
+            isMilestone: false,
+            manualProgress: 65,
+            subtasks: [
+              { id: 's14', title: 'Piony i odpowietrzenie dachu', done: true },
+              { id: 's15', title: 'Stelaże WC w 2 łazienkach', done: true },
+              { id: 's16', title: 'Izolacja otuliną PE', done: false }
+            ],
+            dependencies: ['t_ms_sso'],
+            blockers: []
+          },
+          {
+            id: 't_proba_wod',
+            title: 'Próba szczelności instalacji WOD-KAN',
+            description: 'Próba ciśnieniowa wody 6 bar oraz zalanie podejść kanalizacji przed zakryciem.',
+            trade: 'Hydraulika',
+            crew: 'Hydro-Install (Mazur)',
+            status: 'todo',
+            priority: 'krytyczny',
+            startDate: d(5),
+            endDate: d(6),
+            milestoneId: 'ms_inst',
+            isMilestone: false,
+            manualProgress: 0,
+            subtasks: [
+              { id: 's17', title: 'Manometr na 24h i kontrola złączek', done: false },
+              { id: 's18', title: 'Podpis kierownika w dzienniku', done: false }
+            ],
+            dependencies: ['t_wodkan'],
+            blockers: []
+          },
+          {
+            id: 't_tynki',
+            title: 'Tynki gipsowe maszynowe + CW w łazienkach',
+            description: 'Gruntowanie podłoży, narożniki aluminiowe, listwy przyokienne APU i zatarcie.',
+            trade: 'Tynki i wylewki',
+            crew: 'Tynk-Mix (Wójcik)',
+            status: 'todo',
+            priority: 'wysoki',
+            // Celowy drobny konflikt technologiczny: startDate <= endDate poprzedników (d(5) <= d(6))
+            startDate: d(5),
+            endDate: d(13),
+            milestoneId: 'ms_inst',
+            isMilestone: false,
+            manualProgress: 0,
+            subtasks: [
+              { id: 's19', title: 'Oklejenie okien i listwy APU', done: false },
+              { id: 's20', title: 'Tynk cementowo-wapienny w łazienkach', done: false },
+              { id: 's21', title: 'Tynk gipsowy na pokojach i kontrola łatą 2 m', done: false }
+            ],
+            dependencies: ['t_ele_bruzdy', 't_proba_wod'],
+            blockers: []
+          },
+          {
+            id: 't_podlogowka',
+            title: 'Styropian podłogowy i pętle podłogówki',
+            description: 'Dwie warstwy EPS 100 na mijankę, folia z rastrem, dylatacje brzegowe i rozdzielacz.',
+            trade: 'Hydraulika',
+            crew: 'Hydro-Install (Mazur)',
+            status: 'todo',
+            priority: 'wysoki',
+            startDate: d(14),
+            endDate: d(19),
+            milestoneId: 'ms_odb',
+            isMilestone: false,
+            manualProgress: 0,
+            subtasks: [
+              { id: 's22', title: 'Wyrównanie chudziaka i papa/folia', done: false },
+              { id: 's23', title: 'Układ EPS + taśmy dylatacyjne', done: false },
+              { id: 's24', title: 'Pętle PEX i próba ciśnieniowa', done: false }
+            ],
+            dependencies: ['t_tynki'],
+            blockers: []
+          },
+          {
+            id: 't_wylewka',
+            title: 'Wylewka anhydrytowa z wygrzewaniem wstępnym',
+            description: 'Kontrola wilgotności podłoża i poziomów reperowych przed wylaniem anhydrytu.',
+            trade: 'Tynki i wylewki',
+            crew: 'Jastrych-Lab (Kamiński)',
+            status: 'blocked',
+            priority: 'krytyczny',
+            startDate: d(20),
+            endDate: d(24),
+            milestoneId: 'ms_odb',
+            isMilestone: false,
+            manualProgress: 0,
+            subtasks: [
+              { id: 's25', title: 'Pomiar wilgotności CM i szczelność folii', done: false },
+              { id: 's26', title: 'Wylanie i odpowietrzenie sztangą', done: false },
+              { id: 's27', title: 'Szlifowanie mleczka po związaniu', done: false }
+            ],
+            dependencies: ['t_tynki', 't_podlogowka'],
+            blockers: [
+              {
+                id: 'blk_wilg',
+                title: 'Podwyższona wilgotność podłoża w strefie tarasu — wymagane osuszanie',
+                category: 'Pogoda',
+                owner: 'Kierownik budowy',
+                resolved: false,
+                createdAt: base
+              }
+            ]
+          },
+          {
+            id: 't_gk_poddasze',
+            title: 'Zabudowa G-K skosów i wełna 25 cm',
+            description: 'Wełna między i pod krokwiami, paroizolacja sklejona taśmą systemową, stelaż krzyżowy.',
+            trade: 'Wykończeniówka',
+            crew: 'DryWall Studio (Lewandowski)',
+            status: 'review',
+            priority: 'średni',
+            startDate: d(25),
+            endDate: d(30),
+            milestoneId: 'ms_odb',
+            isMilestone: false,
+            manualProgress: 85,
+            subtasks: [
+              { id: 's28', title: 'Ułożenie wełny i sznurkowanie', done: true },
+              { id: 's29', title: 'Paroizolacja i test szczelności taśm', done: true },
+              { id: 's30', title: 'Spoinowanie Q2 z taśmą fizelinową', done: false }
+            ],
+            dependencies: ['t_wylewka'],
+            blockers: []
+          }
+        ];
+
+        return {
+          projectName: 'Dom jednorodzinny — ul. Sosnowa 14',
+          activeView: 'kanban',
+          ganttScale: 'day',
+          filters: {
+            search: '',
+            trade: '',
+            crew: '',
+            milestoneId: '',
+            onlyBlocked: false
+          },
+          milestones,
+          tasks
+        };
+      }
+
+      /* =========================================================================
+       * STAN APLIKACJI I PERSYSTENCJA
+       * ========================================================================= */
+      let state = loadState();
+      let selectedTaskId = null;
+
+      function normalizeState(raw) {
+        const seed = buildSeedState();
+        if (!raw || typeof raw !== 'object') return seed;
+        const milestones = Array.isArray(raw.milestones) ? raw.milestones : seed.milestones;
+        const tasks = Array.isArray(raw.tasks) ? raw.tasks.map((t) => ({
+          id: String(t.id || uid('t')),
+          title: String(t.title || 'Bez tytułu'),
+          description: String(t.description || ''),
+          trade: TRADES.includes(t.trade) ? t.trade : TRADES[0],
+          crew: String(t.crew || 'Nieprzypisana'),
+          status: STATUSES.some((s) => s.key === t.status) ? t.status : 'todo',
+          priority: PRIORITIES.some((p) => p.key === t.priority) ? t.priority : 'średni',
+          startDate: /^\d{4}-\d{2}-\d{2}$/.test(t.startDate) ? t.startDate : todayIso(),
+          endDate: /^\d{4}-\d{2}-\d{2}$/.test(t.endDate) ? t.endDate : todayIso(),
+          milestoneId: t.milestoneId || '',
+          isMilestone: Boolean(t.isMilestone),
+          manualProgress: Math.max(0, Math.min(100, Number(t.manualProgress) || 0)),
+          subtasks: Array.isArray(t.subtasks) ? t.subtasks.map((s) => ({
+            id: String(s.id || uid('sub')),
+            title: String(s.title || ''),
+            done: Boolean(s.done)
+          })) : [],
+          dependencies: Array.isArray(t.dependencies) ? [...new Set(t.dependencies.map(String))] : [],
+          blockers: Array.isArray(t.blockers) ? t.blockers.map((b) => ({
+            id: String(b.id || uid('blk')),
+            title: String(b.title || ''),
+            category: BLOCKER_CATEGORIES.includes(b.category) ? b.category : 'Materiał',
+            owner: String(b.owner || 'Kierownik budowy'),
+            resolved: Boolean(b.resolved),
+            createdAt: /^\d{4}-\d{2}-\d{2}$/.test(b.createdAt) ? b.createdAt : todayIso()
+          })) : []
+        })) : seed.tasks;
+
+        tasks.forEach((t) => {
+          if (t.isMilestone) {
+            t.endDate = t.startDate;
+          } else if (t.endDate < t.startDate) {
+            t.endDate = t.startDate;
+          }
+        });
+
+        return {
+          projectName: String(raw.projectName || seed.projectName),
+          activeView: ['kanban', 'gantt', 'milestones'].includes(raw.activeView) ? raw.activeView : 'kanban',
+          ganttScale: ['day', 'week', 'month'].includes(raw.ganttScale) ? raw.ganttScale : 'day',
+          filters: {
+            search: String(raw.filters?.search || ''),
+            trade: String(raw.filters?.trade || ''),
+            crew: String(raw.filters?.crew || ''),
+            milestoneId: String(raw.filters?.milestoneId || ''),
+            onlyBlocked: Boolean(raw.filters?.onlyBlocked)
+          },
+          milestones,
+          tasks
+        };
+      }
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return buildSeedState();
+          return normalizeState(JSON.parse(raw));
+        } catch {
+          return buildSeedState();
+        }
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch {
+          showToast('Nie udało się zapisać danych w pamięci przeglądarki.', 'error');
+        }
+      }
+
+      /* =========================================================================
+       * OBLICZENIA DOMENOWE: POSTĘP, ZALEŻNOŚCI, CYKLE, KONFLIKTY, KASKADA
+       * ========================================================================= */
+      function getTaskProgress(task) {
+        if (task.subtasks && task.subtasks.length > 0) {
+          const doneCount = task.subtasks.filter((s) => s.done).length;
+          return Math.round((doneCount / task.subtasks.length) * 100);
+        }
+        if (task.status === 'done') return 100;
+        return Math.max(0, Math.min(100, Number(task.manualProgress) || 0));
+      }
+
+      function getOpenBlockers(task) {
+        return (task.blockers || []).filter((b) => !b.resolved);
+      }
+
+      function getTaskMap() {
+        const map = new Map();
+        state.tasks.forEach((t) => map.set(t.id, t));
+        return map;
+      }
+
+      // Konflikt technologiczny: dla zwykłych zadań startDate <= prev.endDate; dla punktu kontrolnego startDate < prev.endDate
+      function hasDependencyConflict(task, prevTask) {
+        if (!task || !prevTask) return false;
+        if (task.isMilestone) {
+          return task.startDate < prevTask.endDate;
+        }
+        return task.startDate <= prevTask.endDate;
+      }
+
+      function getDependencyConflicts() {
+        const map = getTaskMap();
+        const conflicts = [];
+        state.tasks.forEach((task) => {
+          task.dependencies.forEach((depId) => {
+            const prev = map.get(depId);
+            if (prev && hasDependencyConflict(task, prev)) {
+              conflicts.push({ from: prev, to: task });
+            }
+          });
+        });
+        return conflicts;
+      }
+
+      function getTaskDependencyState(task, map = getTaskMap()) {
+        if (!task.dependencies.length) {
+          return { total: 0, pending: 0, conflicts: 0 };
+        }
+        let pending = 0;
+        let conflicts = 0;
+        task.dependencies.forEach((depId) => {
+          const prev = map.get(depId);
+          if (!prev) return;
+          if (prev.status !== 'done') pending += 1;
+          if (hasDependencyConflict(task, prev)) conflicts += 1;
+        });
+        return { total: task.dependencies.length, pending, conflicts };
+      }
+
+      // Blokowanie cykli w grafie: dodanie krawędzi depId -> taskId tworzy cykl, jeśli z taskId da się dojść do depId
+      function wouldCreateCycle(taskId, depId) {
+        if (taskId === depId) return true;
+        const dependents = new Map();
+        state.tasks.forEach((t) => {
+          t.dependencies.forEach((d) => {
+            if (!dependents.has(d)) dependents.set(d, []);
+            dependents.get(d).push(t.id);
+          });
+        });
+        const stack = [taskId];
+        const visited = new Set();
+        while (stack.length) {
+          const curr = stack.pop();
+          if (curr === depId) return true;
+          if (visited.has(curr)) continue;
+          visited.add(curr);
+          (dependents.get(curr) || []).forEach((next) => stack.push(next));
+        }
+        return false;
+      }
+
+      // Kaskadowe wyrównanie terminów z zachowaniem długości trwania każdego zadania
+      function alignScheduleByDependencies() {
+        const map = getTaskMap();
+        const indegree = new Map();
+        const adj = new Map();
+
+        state.tasks.forEach((t) => {
+          indegree.set(t.id, 0);
+          adj.set(t.id, []);
+        });
+
+        state.tasks.forEach((t) => {
+          t.dependencies.forEach((depId) => {
+            if (map.has(depId)) {
+              adj.get(depId).push(t.id);
+              indegree.set(t.id, indegree.get(t.id) + 1);
+            }
+          });
+        });
+
+        const queue = [];
+        indegree.forEach((deg, id) => {
+          if (deg === 0) queue.push(id);
+        });
+
+        let shifted = 0;
+        while (queue.length) {
+          const id = queue.shift();
+          const task = map.get(id);
+          if (task && task.dependencies.length) {
+            let minStart = null;
+            task.dependencies.forEach((depId) => {
+              const prev = map.get(depId);
+              if (!prev) return;
+              const candidate = task.isMilestone ? prev.endDate : addDays(prev.endDate, 1);
+              if (!minStart || candidate > minStart) {
+                minStart = candidate;
+              }
+            });
+            if (minStart && task.startDate < minStart) {
+              const duration = task.isMilestone ? 0 : Math.max(0, diffDays(task.startDate, task.endDate));
+              task.startDate = minStart;
+              task.endDate = task.isMilestone ? minStart : addDays(minStart, duration);
+              shifted += 1;
+            }
+          }
+          (adj.get(id) || []).forEach((nextId) => {
+            indegree.set(nextId, indegree.get(nextId) - 1);
+            if (indegree.get(nextId) === 0) queue.push(nextId);
+          });
+        }
+
+        saveState();
+        renderAll();
+        if (shifted > 0) {
+          showToast(`Wyrównano terminy dla ${shifted} ${shifted === 1 ? 'zadania' : 'zadań'}.`, 'success');
+        } else {
+          showToast('Harmonogram nie wymagał przesunięć.', 'info');
+        }
+      }
+
+      function getFilteredTasks() {
+        const q = state.filters.search.trim().toLowerCase();
+        return state.tasks.filter((t) => {
+          if (state.filters.trade && t.trade !== state.filters.trade) return false;
+          if (state.filters.crew && t.crew !== state.filters.crew) return false;
+          if (state.filters.milestoneId && t.milestoneId !== state.filters.milestoneId) return false;
+          if (state.filters.onlyBlocked) {
+            const isBlocked = t.status === 'blocked' || getOpenBlockers(t).length > 0;
+            if (!isBlocked) return false;
+          }
+          if (q) {
+            const hay = [
+              t.title,
+              t.description,
+              t.crew,
+              t.trade,
+              ...(t.blockers || []).map((b) => b.title)
+            ].join(' ').toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+      }
+
+      function computeMilestoneSummary(ms) {
+        const linked = state.tasks.filter((t) => t.milestoneId === ms.id);
+        const progress = linked.length
+          ? Math.round(linked.reduce((acc, t) => acc + getTaskProgress(t), 0) / linked.length)
+          : 0;
+        const openBlockers = linked.reduce((acc, t) => acc + getOpenBlockers(t).length, 0);
+        const allDone = linked.length > 0 && linked.every((t) => t.status === 'done' || getTaskProgress(t) === 100);
+        const lateTask = linked.some((t) => t.status !== 'done' && t.endDate > ms.targetDate);
+        const overdue = !allDone && ms.targetDate < todayIso();
+
+        let status = 'Na czas';
+        let tone = 'blue';
+        if (allDone) {
+          status = 'Osiągnięty';
+          tone = 'green';
+        } else if (openBlockers > 0 || lateTask || overdue) {
+          status = 'Zagrożony';
+          tone = 'red';
+        }
+        return { linked, progress, openBlockers, status, tone };
+      }
+
+      /* =========================================================================
+       * UI POMOCNICZE: TOASTY I MODAL
+       * ========================================================================= */
+      function showToast(message, type = 'info') {
+        const stack = document.getElementById('toastStack');
+        const el = document.createElement('div');
+        const palette = {
+          success: 'bg-emerald-900 text-white border-emerald-700',
+          error: 'bg-red-900 text-white border-red-700',
+          warning: 'bg-amber-900 text-white border-amber-700',
+          info: 'bg-[#181A1F] text-white border-[#333741]'
+        }[type] || 'bg-[#181A1F] text-white border-[#333741]';
+
+        el.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-lg text-sm font-medium transition ${palette}`;
+        el.textContent = message;
+        stack.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          el.style.transform = 'translateY(6px)';
+          setTimeout(() => el.remove(), 220);
+        }, 3200);
+      }
+
+      function openChoiceModal({ title, message, actions }) {
+        const backdrop = document.getElementById('modalBackdrop');
+        document.getElementById('modalTitle').textContent = title;
+        document.getElementById('modalMessage').textContent = message;
+        const box = document.getElementById('modalActions');
+        box.innerHTML = '';
+
+        actions.forEach((act) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = act.className || 'px-3.5 py-2 rounded-xl text-sm font-semibold border border-[#E2DFD7] hover:bg-[#F6F5F1]';
+          btn.textContent = act.label;
+          btn.addEventListener('click', () => {
+            backdrop.classList.add('hidden');
+            if (act.onClick) act.onClick();
+          });
+          box.appendChild(btn);
+        });
+
+        backdrop.classList.remove('hidden');
+      }
+
+      /* =========================================================================
+       * RENDEROWANIE NAGŁÓWKA, KPI I FILTRÓW
+       * ========================================================================= */
+      function renderHeaderAndFilters() {
+        const projectInput = document.getElementById('projectNameInput');
+        if (document.activeElement !== projectInput) {
+          projectInput.value = state.projectName;
+        }
+
+        document.querySelectorAll('.view-tab').forEach((btn) => {
+          const active = btn.dataset.view === state.activeView;
+          btn.className = active
+            ? 'view-tab flex-1 sm:flex-initial px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-[#181A1F] text-white shadow-sm transition'
+            : 'view-tab flex-1 sm:flex-initial px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold text-[#5F636E] hover:text-[#181A1F] transition';
+        });
+
+        // Opcje filtrów
+        const tradeSel = document.getElementById('tradeFilter');
+        tradeSel.innerHTML = '<option value="">Wszystkie branże</option>' +
+          TRADES.map((t) => `<option value="${esc(t)}">${esc(t)}</option>`).join('');
+        tradeSel.value = state.filters.trade;
+
+        const crews = [...new Set(state.tasks.map((t) => t.crew).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pl'));
+        const crewSel = document.getElementById('crewFilter');
+        crewSel.innerHTML = '<option value="">Wszystkie ekipy</option>' +
+          crews.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+        crewSel.value = state.filters.crew;
+
+        const msSel = document.getElementById('milestoneFilter');
+        msSel.innerHTML = '<option value="">Wszystkie kamienie milowe</option>' +
+          state.milestones.map((m) => `<option value="${esc(m.id)}">${esc(m.title)} (${formatShortPl(m.targetDate)})</option>`).join('');
+        msSel.value = state.filters.milestoneId;
+
+        const searchInput = document.getElementById('searchInput');
+        if (document.activeElement !== searchInput) {
+          searchInput.value = state.filters.search;
+        }
+        document.getElementById('onlyBlockedToggle').checked = state.filters.onlyBlocked;
+
+        const hasFilters = Boolean(
+          state.filters.search ||
+          state.filters.trade ||
+          state.filters.crew ||
+          state.filters.milestoneId ||
+          state.filters.onlyBlocked
+        );
+        document.getElementById('clearFiltersBtn').classList.toggle('hidden', !hasFilters);
+      }
+
+      function renderKpis() {
+        const totalTasks = state.tasks.length;
+        const avgProgress = totalTasks
+          ? Math.round(state.tasks.reduce((acc, t) => acc + getTaskProgress(t), 0) / totalTasks)
+          : 0;
+        const openBlockers = state.tasks.reduce((acc, t) => acc + getOpenBlockers(t).length, 0);
+        const conflicts = getDependencyConflicts();
+
+        const upcoming = state.milestones
+          .map((ms) => ({ ms, summary: computeMilestoneSummary(ms) }))
+          .filter((x) => x.summary.status !== 'Osiągnięty')
+          .sort((a, b) => a.ms.targetDate.localeCompare(b.ms.targetDate))[0];
+
+        const kpiStrip = document.getElementById('kpiStrip');
+        kpiStrip.innerHTML = `
+          <div class="bg-white border border-[#E2DFD7] rounded-2xl p-3.5 flex flex-col justify-between gap-2">
+            <div class="flex items-center justify-between text-xs font-semibold text-[#5F636E]">
+              <span>Postęp budowy</span>
+              <span class="tabular-nums text-emerald-700 font-bold">${state.tasks.filter((t) => t.status === 'done').length}/${totalTasks} zad.</span>
+            </div>
+            <div class="flex items-end justify-between gap-3">
+              <span class="text-2xl font-extrabold tabular-nums text-[#181A1F]">${avgProgress}%</span>
+              <div class="flex-1 h-2 bg-[#F6F5F1] rounded-full overflow-hidden border border-[#E2DFD7]">
+                <div class="h-full bg-emerald-600 rounded-full" style="width:${avgProgress}%"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="bg-white border border-[#E2DFD7] rounded-2xl p-3.5 flex flex-col justify-between gap-2">
+            <div class="flex items-center justify-between text-xs font-semibold text-[#5F636E]">
+              <span>Otwarte blokery</span>
+              <span class="px-2 py-0.5 rounded-md text-[11px] font-bold ${openBlockers ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}">
+                ${openBlockers ? 'Wymaga reakcji' : 'Czysto'}
+              </span>
+            </div>
+            <div class="flex items-baseline justify-between">
+              <span class="text-2xl font-extrabold tabular-nums ${openBlockers ? 'text-red-600' : 'text-[#181A1F]'}">${openBlockers}</span>
+              <button type="button" id="kpiJumpBlockers" class="text-xs font-semibold text-[#D95D1E] hover:underline">Rejestr &rarr;</button>
+            </div>
+          </div>
+
+          <div class="bg-white border border-[#E2DFD7] rounded-2xl p-3.5 flex flex-col justify-between gap-2">
+            <div class="flex items-center justify-between text-xs font-semibold text-[#5F636E]">
+              <span>Konflikty zależności</span>
+              <span class="px-2 py-0.5 rounded-md text-[11px] font-bold ${conflicts.length ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}">
+                ${conflicts.length ? 'Kolizja dat' : 'Spójne'}
+              </span>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-2xl font-extrabold tabular-nums ${conflicts.length ? 'text-red-600' : 'text-[#181A1F]'}">${conflicts.length}</span>
+              ${conflicts.length
+                ? '<button type="button" id="kpiAlignBtn" class="px-2.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition">Wyrównaj terminy wg zależności</button>'
+                : '<span class="text-xs text-[#5F636E]">Koniec &rarr; start OK</span>'}
+            </div>
+          </div>
+
+          <div class="bg-white border border-[#E2DFD7] rounded-2xl p-3.5 flex flex-col justify-between gap-2">
+            <div class="flex items-center justify-between text-xs font-semibold text-[#5F636E]">
+              <span>Najbliższy kamień milowy</span>
+              <span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-50 text-amber-800">
+                ${upcoming ? upcoming.summary.status : 'Wszystkie gotowe'}
+              </span>
+            </div>
+            <div class="min-w-0">
+              ${upcoming
+                ? `<div class="text-sm font-bold text-[#181A1F] truncate">${esc(upcoming.ms.title)}</div>
+                   <div class="text-xs text-[#5F636E] tabular-nums mt-0.5">Cel: ${upcoming.ms.targetDate} &bull; postęp ${upcoming.summary.progress}%</div>`
+                : '<div class="text-sm font-bold text-emerald-700">Wszystkie kamienie osiągnięte</div>'}
+            </div>
+          </div>
+        `;
+
+        const jumpBtn = document.getElementById('kpiJumpBlockers');
+        if (jumpBtn) {
+          jumpBtn.addEventListener('click', () => {
+            state.activeView = 'milestones';
+            saveState();
+            renderAll();
+          });
+        }
+        const alignBtn = document.getElementById('kpiAlignBtn');
+        if (alignBtn) {
+          alignBtn.addEventListener('click', alignScheduleByDependencies);
+        }
+      }
+
+      /* =========================================================================
+       * WIDOK 1 — KANBAN
+       * ========================================================================= */
+      function renderKanban(container) {
+        const tasks = getFilteredTasks();
+        const map = getTaskMap();
+
+        const board = document.createElement('div');
+        board.className = 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3 items-start';
+
+        STATUSES.forEach((col) => {
+          const colTasks = tasks.filter((t) => t.status === col.key);
+          const colEl = document.createElement('div');
+          colEl.className = 'kanban-col bg-[#EFECE4]/75 border border-[#E2DFD7] rounded-2xl p-2.5 flex flex-col gap-2.5 min-h-[320px] transition';
+          colEl.dataset.status = col.key;
+
+          colEl.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            colEl.classList.add('drag-over');
+          });
+          colEl.addEventListener('dragleave', () => {
+            colEl.classList.remove('drag-over');
+          });
+          colEl.addEventListener('drop', (e) => {
+            e.preventDefault();
+            colEl.classList.remove('drag-over');
+            const taskId = e.dataTransfer.getData('text/plain');
+            if (!taskId) return;
+            moveTaskStatus(taskId, col.key);
+          });
+
+          colEl.innerHTML = `
+            <div class="flex items-center justify-between px-1 pt-0.5">
+              <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full" style="background:${col.bar}"></span>
+                <h2 class="text-sm font-bold text-[#181A1F]">${col.label}</h2>
+              </div>
+              <span class="text-xs font-bold tabular-nums px-2 py-0.5 rounded-lg bg-white border border-[#E2DFD7] text-[#181A1F]">${colTasks.length}</span>
+            </div>
+          `;
+
+          const list = document.createElement('div');
+          list.className = 'flex flex-col gap-2.5';
+
+          if (!colTasks.length) {
+            list.innerHTML = `<div class="rounded-xl border border-dashed border-[#D6D1C6] p-4 text-center text-xs text-[#5F636E]">Brak zadań w tej kolumnie</div>`;
+          }
+
+          colTasks.forEach((task) => {
+            const progress = getTaskProgress(task);
+            const openBlockers = getOpenBlockers(task);
+            const depState = getTaskDependencyState(task, map);
+            const ms = state.milestones.find((m) => m.id === task.milestoneId);
+            const doneSub = task.subtasks.filter((s) => s.done).length;
+
+            const card = document.createElement('article');
+            card.className = 'kanban-card bg-white border border-[#E2DFD7] hover:border-[#C9C4B8] rounded-xl p-3 shadow-xs flex flex-col gap-2.5 cursor-pointer transition';
+            card.draggable = true;
+
+            card.addEventListener('dragstart', (e) => {
+              card.classList.add('dragging');
+              e.dataTransfer.setData('text/plain', task.id);
+              e.dataTransfer.effectAllowed = 'move';
+            });
+            card.addEventListener('dragend', () => {
+              card.classList.remove('dragging');
+            });
+            card.addEventListener('click', (e) => {
+              if (e.target.closest('select, button')) return;
+              openTaskDrawer(task.id);
+            });
+
+            let depBadge = '';
+            if (depState.total > 0) {
+              if (depState.conflicts > 0) {
+                depBadge = `<span class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-red-50 text-red-700">Konflikt dat (${depState.conflicts})</span>`;
+              } else if (depState.pending > 0) {
+                depBadge = `<span class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800">Czeka na ${depState.pending} poprz.</span>`;
+              } else {
+                depBadge = `<span class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700">Poprzedniki gotowe</span>`;
+              }
+            }
+
+            card.innerHTML = `
+              <div class="flex items-start justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[#F6F5F1] border border-[#E2DFD7] text-[#181A1F]">${esc(task.trade)}</span>
+                  ${task.isMilestone ? '<span class="text-[11px] font-bold px-2 py-0.5 rounded-md bg-amber-100 text-amber-900">&#9670; Punkt kontrolny</span>' : ''}
+                </div>
+                ${openBlockers.length
+                  ? `<span class="shrink-0 text-[11px] font-bold tabular-nums px-2 py-0.5 rounded-md bg-red-600 text-white">${openBlockers.length} blok.</span>`
+                  : ''}
+              </div>
+
+              <h3 class="text-sm font-bold text-[#181A1F] leading-snug">${esc(task.title)}</h3>
+
+              <div class="flex flex-wrap items-center justify-between gap-1 text-xs text-[#5F636E]">
+                <span class="truncate max-w-[60%]">${esc(task.crew)}</span>
+                <span class="tabular-nums font-medium">${formatShortPl(task.startDate)}–${formatShortPl(task.endDate)}</span>
+              </div>
+
+              ${ms ? `<div class="text-[11px] font-semibold px-2 py-1 rounded-lg bg-amber-50 border border-amber-200/80 text-amber-900 truncate">&#9670; ${esc(ms.title)}</div>` : ''}
+
+              <div class="space-y-1">
+                <div class="flex items-center justify-between text-[11px] text-[#5F636E] tabular-nums">
+                  <span>Postęp ${task.subtasks.length ? `(${doneSub}/${task.subtasks.length})` : ''}</span>
+                  <span class="font-bold text-[#181A1F]">${progress}%</span>
+                </div>
+                <div class="h-1.5 bg-[#F6F5F1] rounded-full overflow-hidden">
+                  <div class="h-full rounded-full" style="width:${progress}%; background:${task.status === 'done' ? '#16A34A' : task.status === 'blocked' ? '#DC2626' : '#2563EB'}"></div>
+                </div>
+              </div>
+
+              ${depBadge ? `<div class="flex flex-wrap gap-1">${depBadge}</div>` : ''}
+
+              <div class="pt-1 border-t border-[#F0EDE6] flex items-center justify-between gap-2">
+                <label class="sr-only" for="sel_${task.id}">Zmień status</label>
+                <select id="sel_${task.id}" data-task-id="${task.id}" class="kanban-status-select w-full px-2.5 py-1.5 rounded-lg bg-[#F6F5F1] border border-[#E2DFD7] text-xs font-semibold text-[#181A1F] focus:border-[#D95D1E] focus:outline-none">
+                  ${STATUSES.map((s) => `<option value="${s.key}" ${s.key === task.status ? 'selected' : ''}>${s.label}</option>`).join('')}
+                </select>
+              </div>
+            `;
+
+            card.querySelector('.kanban-status-select').addEventListener('change', (e) => {
+              moveTaskStatus(task.id, e.target.value);
+            });
+
+            list.appendChild(card);
+          });
+
+          colEl.appendChild(list);
+
+          // Szybkie dodawanie zadania w kolumnie
+          const quickWrap = document.createElement('form');
+          quickWrap.className = 'mt-auto pt-1 flex gap-1.5';
+          quickWrap.innerHTML = `
+            <input
+              type="text"
+              placeholder="+ Szybkie zadanie..."
+              class="flex-1 min-w-0 px-2.5 py-2 rounded-xl bg-white border border-[#E2DFD7] text-xs focus:border-[#D95D1E] focus:outline-none"
+            />
+            <button type="submit" class="px-2.5 py-2 rounded-xl bg-[#181A1F] hover:bg-[#D95D1E] text-white text-xs font-semibold transition">+</button>
+          `;
+          quickWrap.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const input = quickWrap.querySelector('input');
+            const title = input.value.trim();
+            if (!title) return;
+            createTask({ title, status: col.key });
+            input.value = '';
+          });
+
+          colEl.appendChild(quickWrap);
+          board.appendChild(colEl);
+        });
+
+        container.innerHTML = '';
+        container.appendChild(board);
+      }
+
+      /* =========================================================================
+       * WIDOK 2 — GANTT (PRZECIĄGANIE, UCHWYTY, SVG ZALEŻNOŚCI, DZIŚ)
+       * ========================================================================= */
+      function renderGantt(container) {
+        const tasks = getFilteredTasks();
+        const map = getTaskMap();
+        const conflicts = getDependencyConflicts();
+        const pxPerDay = state.ganttScale === 'day' ? 38 : state.ganttScale === 'week' ? 18 : 9;
+        const rowHeight = 52;
+
+        // Zakres osi czasu
+        const allDates = [todayIso()];
+        state.tasks.forEach((t) => {
+          allDates.push(t.startDate, t.endDate);
+        });
+        state.milestones.forEach((m) => allDates.push(m.targetDate));
+        allDates.sort();
+
+        const minDate = addDays(allDates[0], -5);
+        const maxDate = addDays(allDates[allDates.length - 1], 10);
+        const totalDays = Math.max(24, diffDays(minDate, maxDate) + 1);
+        const timelineWidth = totalDays * pxPerDay;
+        const todayOffsetPx = diffDays(minDate, todayIso()) * pxPerDay;
+
+        const wrap = document.createElement('div');
+        wrap.className = 'bg-white border border-[#E2DFD7] rounded-2xl overflow-hidden flex flex-col';
+
+        // Pasek narzędzi Gantta
+        const toolbar = document.createElement('div');
+        toolbar.className = 'px-4 py-3 border-b border-[#E2DFD7] flex flex-wrap items-center justify-between gap-2.5 bg-[#F6F5F1]/60';
+        toolbar.innerHTML = `
+          <div class="flex items-center gap-1.5 bg-white p-1 rounded-xl border border-[#E2DFD7]">
+            ${[
+              { k: 'day', l: 'Dzień' },
+              { k: 'week', l: 'Tydzień' },
+              { k: 'month', l: 'Miesiąc' }
+            ].map((sc) => `
+              <button type="button" data-scale="${sc.k}" class="gantt-scale-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                state.ganttScale === sc.k ? 'bg-[#181A1F] text-white' : 'text-[#5F636E] hover:text-[#181A1F]'
+              }">${sc.l}</button>
+            `).join('')}
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="scrollTodayBtn" class="px-3 py-2 rounded-xl bg-white hover:bg-[#F6F5F1] border border-[#E2DFD7] text-xs font-semibold text-[#181A1F] transition">
+              Przewiń do „Dziś”
+            </button>
+            ${conflicts.length ? `
+              <button type="button" id="ganttAlignBtn" class="px-3 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition">
+                Wyrównaj terminy wg zależności (${conflicts.length})
+              </button>
+            ` : ''}
+          </div>
+        `;
+        wrap.appendChild(toolbar);
+
+        toolbar.querySelectorAll('.gantt-scale-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.ganttScale = btn.dataset.scale;
+            saveState();
+            renderGantt(container);
+          });
+        });
+
+        const body = document.createElement('div');
+        body.className = 'flex flex-col md:flex-row min-h-[420px]';
+
+        // Lewa kolumna z listą zadań
+        const leftCol = document.createElement('div');
+        leftCol.className = 'w-full md:w-72 lg:w-80 shrink-0 border-b md:border-b-0 md:border-r border-[#E2DFD7] bg-white';
+        leftCol.innerHTML = `
+          <div class="h-11 px-3.5 border-b border-[#E2DFD7] flex items-center justify-between text-xs font-bold uppercase tracking-wide text-[#5F636E] bg-[#F6F5F1]/40">
+            <span>Zadanie / ekipa</span>
+            <span class="tabular-nums">${tasks.length}</span>
+          </div>
+        `;
+
+        tasks.forEach((task) => {
+          const openBlockers = getOpenBlockers(task);
+          const depState = getTaskDependencyState(task, map);
+          const row = document.createElement('button');
+          row.type = 'button';
+          row.className = 'w-full text-left px-3.5 border-b border-[#F0EDE6] hover:bg-[#F6F5F1] flex flex-col justify-center gap-0.5 transition';
+          row.style.height = `${rowHeight}px`;
+          row.innerHTML = `
+            <div class="flex items-center justify-between gap-2 w-full">
+              <span class="text-xs font-bold text-[#181A1F] truncate">${task.isMilestone ? '&#9670; ' : ''}${esc(task.title)}</span>
+              ${(openBlockers.length || depState.conflicts)
+                ? `<span class="shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded bg-red-50 text-red-700">
+                    ${depState.conflicts ? 'Konflikt' : `${openBlockers.length} blok.`}
+                  </span>`
+                : ''}
+            </div>
+            <div class="flex items-center justify-between text-[11px] text-[#5F636E] w-full">
+              <span class="truncate">${esc(task.crew)}</span>
+              <span class="tabular-nums shrink-0">${formatShortPl(task.startDate)}–${formatShortPl(task.endDate)}</span>
+            </div>
+          `;
+          row.addEventListener('click', () => openTaskDrawer(task.id));
+          leftCol.appendChild(row);
+        });
+
+        // Prawa przewijalna oś czasu
+        const rightScroll = document.createElement('div');
+        rightScroll.className = 'flex-1 overflow-x-auto relative bg-[#FAF9F6]';
+
+        const canvas = document.createElement('div');
+        canvas.className = 'relative';
+        canvas.style.width = `${timelineWidth}px`;
+
+        // Nagłówek dat
+        const headerRow = document.createElement('div');
+        headerRow.className = 'h-11 border-b border-[#E2DFD7] relative bg-[#F6F5F1]/70';
+
+        for (let i = 0; i < totalDays; i++) {
+          const iso = addDays(minDate, i);
+          const dt = parseIso(iso);
+          const dow = dt.getUTCDay();
+          const showLabel =
+            state.ganttScale === 'day' ||
+            (state.ganttScale === 'week' && dow === 1) ||
+            (state.ganttScale === 'month' && dt.getUTCDate() === 1);
+
+          if (showLabel) {
+            const tick = document.createElement('div');
+            tick.className = 'absolute top-0 bottom-0 border-l border-[#E2DFD7] px-1.5 flex items-center text-[11px] font-semibold text-[#5F636E] tabular-nums whitespace-nowrap';
+            tick.style.left = `${i * pxPerDay}px`;
+            tick.textContent = state.ganttScale === 'month'
+              ? `${iso.slice(5, 7)}.${iso.slice(0, 4)}`
+              : formatShortPl(iso);
+            headerRow.appendChild(tick);
+          }
+        }
+        canvas.appendChild(headerRow);
+
+        const rowsHeight = Math.max(tasks.length * rowHeight, rowHeight * 4);
+        const gridArea = document.createElement('div');
+        gridArea.className = 'relative';
+        gridArea.style.height = `${rowsHeight}px`;
+
+        // Pionowe linie siatki + weekendy
+        for (let i = 0; i < totalDays; i++) {
+          const iso = addDays(minDate, i);
+          const dow = parseIso(iso).getUTCDay();
+          if (dow === 0 || dow === 6) {
+            const wk = document.createElement('div');
+            wk.className = 'absolute top-0 bottom-0 bg-[#EFECE4]/55 pointer-events-none';
+            wk.style.left = `${i * pxPerDay}px`;
+            wk.style.width = `${pxPerDay}px`;
+            gridArea.appendChild(wk);
+          }
+          if (state.ganttScale === 'day' || dow === 1) {
+            const line = document.createElement('div');
+            line.className = 'absolute top-0 bottom-0 border-l border-[#ECE8DF] pointer-events-none';
+            line.style.left = `${i * pxPerDay}px`;
+            gridArea.appendChild(line);
+          }
+        }
+
+        // Poziome linie wierszy
+        tasks.forEach((_, idx) => {
+          const rowBg = document.createElement('div');
+          rowBg.className = 'absolute left-0 right-0 border-b border-[#F0EDE6] pointer-events-none';
+          rowBg.style.top = `${idx * rowHeight}px`;
+          rowBg.style.height = `${rowHeight}px`;
+          gridArea.appendChild(rowBg);
+        });
+
+        // Warstwa SVG dla zależności koniec -> start
+        const rowIndexById = new Map();
+        tasks.forEach((t, idx) => rowIndexById.set(t.id, idx));
+
+        const svgNS = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(svgNS, 'svg');
+        svg.setAttribute('width', String(timelineWidth));
+        svg.setAttribute('height', String(rowsHeight));
+        svg.classList.add('absolute', 'inset-0', 'pointer-events-none');
+
+        const defs = document.createElementNS(svgNS, 'defs');
+        [
+          { id: 'arrowNormal', color: '#78716C' },
+          { id: 'arrowConflict', color: '#DC2626' }
+        ].forEach((m) => {
+          const marker = document.createElementNS(svgNS, 'marker');
+          marker.setAttribute('id', m.id);
+          marker.setAttribute('viewBox', '0 0 10 10');
+          marker.setAttribute('refX', '8');
+          marker.setAttribute('refY', '5');
+          marker.setAttribute('markerWidth', '6');
+          marker.setAttribute('markerHeight', '6');
+          marker.setAttribute('orient', 'auto-start-reverse');
+          const path = document.createElementNS(svgNS, 'path');
+          path.setAttribute('d', 'M 0 1.5 L 9 5 L 0 8.5 z');
+          path.setAttribute('fill', m.color);
+          marker.appendChild(path);
+          defs.appendChild(marker);
+        });
+        svg.appendChild(defs);
+
+        tasks.forEach((task, toIdx) => {
+          task.dependencies.forEach((depId) => {
+            const prev = map.get(depId);
+            const fromIdx = rowIndexById.get(depId);
+            if (!prev || fromIdx === undefined) return;
+
+            const conflict = hasDependencyConflict(task, prev);
+            const x1 = prev.isMilestone
+              ? diffDays(minDate, prev.startDate) * pxPerDay + pxPerDay * 0.5
+              : (diffDays(minDate, prev.endDate) + 1) * pxPerDay;
+            const y1 = fromIdx * rowHeight + rowHeight / 2;
+
+            const x2 = task.isMilestone
+              ? diffDays(minDate, task.startDate) * pxPerDay + pxPerDay * 0.5 - 10
+              : diffDays(minDate, task.startDate) * pxPerDay;
+            const y2 = toIdx * rowHeight + rowHeight / 2;
+
+            const midX = x2 >= x1 + 12 ? (x1 + x2) / 2 : x1 + 14;
+            const dPath = x2 >= x1 + 12
+              ? `M ${x1} ${y1} L ${midX} ${y1} L ${midX} ${y2} L ${x2} ${y2}`
+              : `M ${x1} ${y1} L ${x1 + 12} ${y1} L ${x1 + 12} ${(y1 + y2) / 2} L ${x2 - 12} ${(y1 + y2) / 2} L ${x2 - 12} ${y2} L ${x2} ${y2}`;
+
+            const path = document.createElementNS(svgNS, 'path');
+            path.setAttribute('d', dPath);
+            path.setAttribute('fill', 'none');
+            path.setAttribute('stroke', conflict ? '#DC2626' : '#78716C');
+            path.setAttribute('stroke-width', conflict ? '2.2' : '1.5');
+            path.setAttribute('marker-end', conflict ? 'url(#arrowConflict)' : 'url(#arrowNormal)');
+            svg.appendChild(path);
+          });
+        });
+        gridArea.appendChild(svg);
+
+        // Linia „Dziś”
+        if (todayOffsetPx >= 0 && todayOffsetPx <= timelineWidth) {
+          const todayLine = document.createElement('div');
+          todayLine.className = 'absolute top-0 bottom-0 w-0.5 bg-[#D95D1E] pointer-events-none z-10';
+          todayLine.style.left = `${todayOffsetPx + pxPerDay * 0.5}px`;
+          todayLine.innerHTML = `<span class="absolute -top-6 -translate-x-1/2 px-1.5 py-0.5 rounded bg-[#D95D1E] text-white text-[10px] font-bold whitespace-nowrap">Dziś</span>`;
+          gridArea.appendChild(todayLine);
+        }
+
+        // Paski zadań i romby kamieni milowych
+        tasks.forEach((task, idx) => {
+          const progress = getTaskProgress(task);
+          const statusObj = STATUSES.find((s) => s.key === task.status) || STATUSES[0];
+          const top = idx * rowHeight;
+
+          if (task.isMilestone) {
+            const left = diffDays(minDate, task.startDate) * pxPerDay + pxPerDay * 0.5;
+            const diamond = document.createElement('button');
+            diamond.type = 'button';
+            diamond.title = `${task.title} (${task.startDate})`;
+            diamond.className = 'absolute z-20 w-6 h-6 -translate-x-1/2 -translate-y-1/2 rotate-45 rounded-[4px] bg-amber-500 border-2 border-amber-900 shadow-sm hover:scale-110 transition';
+            diamond.style.left = `${left}px`;
+            diamond.style.top = `${top + rowHeight / 2}px`;
+            diamond.addEventListener('click', () => openTaskDrawer(task.id));
+            gridArea.appendChild(diamond);
+            return;
+          }
+
+          const startOffset = diffDays(minDate, task.startDate);
+          const spanDays = Math.max(1, diffDays(task.startDate, task.endDate) + 1);
+          const left = startOffset * pxPerDay;
+          const width = Math.max(pxPerDay, spanDays * pxPerDay);
+
+          const bar = document.createElement('div');
+          bar.className = 'gantt-bar absolute z-20 h-8 rounded-lg border shadow-xs flex items-center px-2.5 cursor-grab active:cursor-grabbing overflow-hidden';
+          bar.style.left = `${left}px`;
+          bar.style.top = `${top + (rowHeight - 32) / 2}px`;
+          bar.style.width = `${width}px`;
+          bar.style.backgroundColor = '#FFFFFF';
+          bar.style.borderColor = statusObj.bar;
+
+          bar.innerHTML = `
+            <div class="absolute inset-y-0 left-0 opacity-20 pointer-events-none" style="width:${progress}%; background:${statusObj.bar}"></div>
+            <div class="absolute bottom-0 left-0 h-1 pointer-events-none" style="width:${progress}%; background:${statusObj.bar}"></div>
+            <span class="relative z-10 text-[11px] font-bold text-[#181A1F] truncate pr-2">${esc(task.title)}</span>
+            <span class="relative z-10 ml-auto text-[10px] font-bold tabular-nums text-[#5F636E] shrink-0">${progress}%</span>
+            <div data-edge="left" class="gantt-handle absolute left-0 top-0 bottom-0 w-2.5 cursor-ew-resize hover:bg-[#181A1F]/15"></div>
+            <div data-edge="right" class="gantt-handle absolute right-0 top-0 bottom-0 w-2.5 cursor-ew-resize hover:bg-[#181A1F]/15"></div>
+          `;
+
+          attachGanttDrag(bar, task, pxPerDay, () => renderAll());
+          gridArea.appendChild(bar);
+        });
+
+        canvas.appendChild(gridArea);
+        rightScroll.appendChild(canvas);
+
+        body.appendChild(leftCol);
+        body.appendChild(rightScroll);
+        wrap.appendChild(body);
+
+        container.innerHTML = '';
+        container.appendChild(wrap);
+
+        const scrollToToday = () => {
+          const target = Math.max(0, todayOffsetPx - rightScroll.clientWidth * 0.35);
+          rightScroll.scrollTo({ left: target, behavior: 'smooth' });
+        };
+
+        document.getElementById('scrollTodayBtn').addEventListener('click', scrollToToday);
+        const alignBtn = document.getElementById('ganttAlignBtn');
+        if (alignBtn) {
+          alignBtn.addEventListener('click', alignScheduleByDependencies);
+        }
+        rightScroll.scrollLeft = Math.max(0, todayOffsetPx - 180);
+      }
+
+      function attachGanttDrag(barEl, task, pxPerDay, onCommit) {
+        let dragState = null;
+
+        barEl.addEventListener('pointerdown', (e) => {
+          const edge = e.target.dataset?.edge || 'move';
+          dragState = {
+            edge,
+            startX: e.clientX,
+            origStart: task.startDate,
+            origEnd: task.endDate,
+            moved: false
+          };
+          barEl.setPointerCapture(e.pointerId);
+        });
+
+        barEl.addEventListener('pointermove', (e) => {
+          if (!dragState) return;
+          const dx = e.clientX - dragState.startX;
+          if (Math.abs(dx) > 4) dragState.moved = true;
+          const deltaDays = Math.round(dx / pxPerDay);
+
+          if (dragState.edge === 'move') {
+            task.startDate = addDays(dragState.origStart, deltaDays);
+            task.endDate = addDays(dragState.origEnd, deltaDays);
+          } else if (dragState.edge === 'left') {
+            const nextStart = addDays(dragState.origStart, deltaDays);
+            task.startDate = nextStart <= dragState.origEnd ? nextStart : dragState.origEnd;
+          } else if (dragState.edge === 'right') {
+            const nextEnd = addDays(dragState.origEnd, deltaDays);
+            task.endDate = nextEnd >= dragState.origStart ? nextEnd : dragState.origStart;
+          }
+        });
+
+        barEl.addEventListener('pointerup', (e) => {
+          if (!dragState) return;
+          const wasMoved = dragState.moved;
+          dragState = null;
+          try {
+            barEl.releasePointerCapture(e.pointerId);
+          } catch {}
+          if (wasMoved) {
+            saveState();
+            onCommit();
+          } else {
+            openTaskDrawer(task.id);
+          }
+        });
+      }
+
+      /* =========================================================================
+       * WIDOK 3 — KAMIENIE MILOWE I BLOKADY
+       * ========================================================================= */
+      let blockerRegistryFilter = 'open';
+
+      function renderMilestonesAndBlockers(container) {
+        const wrapper = document.createElement('div');
+        wrapper.className = 'grid grid-cols-1 xl:grid-cols-12 gap-4 items-start';
+
+        // Sekcja kamieni milowych
+        const msSection = document.createElement('div');
+        msSection.className = 'xl:col-span-5 bg-white border border-[#E2DFD7] rounded-2xl p-4 space-y-4';
+        msSection.innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-[#181A1F]">Kamienie milowe</h2>
+              <p class="text-xs text-[#5F636E]">Postęp liczony automatycznie z powiązanych zadań</p>
+            </div>
+            <span class="text-xs font-bold tabular-nums px-2.5 py-1 rounded-lg bg-amber-50 text-amber-900 border border-amber-200">${state.milestones.length}</span>
+          </div>
+        `;
+
+        const msList = document.createElement('div');
+        msList.className = 'space-y-2.5';
+
+        state.milestones
+          .slice()
+          .sort((a, b) => a.targetDate.localeCompare(b.targetDate))
+          .forEach((ms) => {
+            const sum = computeMilestoneSummary(ms);
+            const badgeCls = sum.tone === 'green'
+              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+              : sum.tone === 'red'
+                ? 'bg-red-50 text-red-700 border-red-200'
+                : 'bg-blue-50 text-blue-700 border-blue-200';
+
+            const item = document.createElement('div');
+            item.className = 'rounded-xl border border-[#E2DFD7] p-3.5 space-y-2.5 bg-[#FAF9F6]';
+            item.innerHTML = `
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <div class="text-sm font-bold text-[#181A1F]">&#9670; ${esc(ms.title)}</div>
+                  <div class="text-xs text-[#5F636E] tabular-nums mt-0.5">Data docelowa: ${ms.targetDate} &bull; ${sum.linked.length} zad.</div>
+                </div>
+                <span class="text-[11px] font-bold px-2 py-0.5 rounded-md border ${badgeCls}">${sum.status}</span>
+              </div>
+              <div class="space-y-1">
+                <div class="flex justify-between text-xs tabular-nums">
+                  <span class="text-[#5F636E]">Otwarte blokery: <strong class="${sum.openBlockers ? 'text-red-600' : 'text-[#181A1F]'}">${sum.openBlockers}</strong></span>
+                  <span class="font-bold">${sum.progress}%</span>
+                </div>
+                <div class="h-1.5 bg-white rounded-full overflow-hidden border border-[#E2DFD7]">
+                  <div class="h-full bg-amber-500 rounded-full" style="width:${sum.progress}%"></div>
+                </div>
+              </div>
+              <div class="flex items-center justify-between gap-2 pt-1">
+                <button type="button" data-ms-filter="${ms.id}" class="text-xs font-semibold text-[#D95D1E] hover:underline">
+                  Pokaż zadania w Kanbanie &rarr;
+                </button>
+              </div>
+            `;
+
+            item.querySelector('[data-ms-filter]').addEventListener('click', () => {
+              state.filters.milestoneId = ms.id;
+              state.activeView = 'kanban';
+              saveState();
+              renderAll();
+            });
+
+            msList.appendChild(item);
+          });
+
+        msSection.appendChild(msList);
+
+        // Formularz nowego kamienia milowego
+        const msForm = document.createElement('form');
+        msForm.className = 'pt-3 border-t border-[#E2DFD7] space-y-2.5';
+        msForm.innerHTML = `
+          <div class="text-xs font-bold uppercase tracking-wide text-[#5F636E]">Dodaj kamień milowy</div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <input name="title" type="text" required placeholder="Np. Odbiór kominiarski" class="sm:col-span-2 px-3 py-2 rounded-xl bg-[#F6F5F1] border border-[#E2DFD7] text-sm focus:bg-white focus:border-[#D95D1E] focus:outline-none" />
+            <input name="targetDate" type="date" required value="${addDays(todayIso(), 21)}" class="px-3 py-2 rounded-xl bg-[#F6F5F1] border border-[#E2DFD7] text-sm tabular-nums focus:bg-white focus:border-[#D95D1E] focus:outline-none" />
+          </div>
+          <button type="submit" class="w-full py-2 rounded-xl bg-[#181A1F] hover:bg-[#D95D1E] text-white text-sm font-semibold transition">
+            + Dodaj kamień milowy
+          </button>
+        `;
+        msForm.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const fd = new FormData(msForm);
+          const title = String(fd.get('title') || '').trim();
+          const targetDate = String(fd.get('targetDate') || todayIso());
+          if (!title) return;
+          state.milestones.push({ id: uid('ms'), title, targetDate });
+          saveState();
+          renderAll();
+          showToast('Dodano kamień milowy.', 'success');
+        });
+        msSection.appendChild(msForm);
+
+        // Rejestr blokerów
+        const blkSection = document.createElement('div');
+        blkSection.className = 'xl:col-span-7 bg-white border border-[#E2DFD7] rounded-2xl p-4 space-y-4';
+
+        const allBlockers = [];
+        state.tasks.forEach((task) => {
+          (task.blockers || []).forEach((b) => {
+            allBlockers.push({ task, blocker: b });
+          });
+        });
+
+        const filteredBlockers = allBlockers.filter(({ blocker }) => {
+          if (blockerRegistryFilter === 'open') return !blocker.resolved;
+          if (blockerRegistryFilter === 'resolved') return blocker.resolved;
+          return true;
+        });
+
+        blkSection.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-[#181A1F]">Rejestr blokerów projektu</h2>
+              <p class="text-xs text-[#5F636E]">Wszystkie przestoje materiałowe, pogodowe, projektowe i odbiorowe</p>
+            </div>
+            <div class="flex items-center gap-1 bg-[#F6F5F1] p-1 rounded-xl border border-[#E2DFD7]">
+              ${[
+                { k: 'open', l: 'Otwarte' },
+                { k: 'resolved', l: 'Rozwiązane' },
+                { k: 'all', l: 'Wszystkie' }
+              ].map((f) => `
+                <button type="button" data-blk-filter="${f.k}" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold transition ${
+                  blockerRegistryFilter === f.k ? 'bg-[#181A1F] text-white' : 'text-[#5F636E] hover:text-[#181A1F]'
+                }">${f.l}</button>
+              `).join('')}
+            </div>
+          </div>
+        `;
+
+        blkSection.querySelectorAll('[data-blk-filter]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            blockerRegistryFilter = btn.dataset.blkFilter;
+            renderMilestonesAndBlockers(container);
+          });
+        });
+
+        const blkList = document.createElement('div');
+        blkList.className = 'space-y-2.5';
+
+        if (!filteredBlockers.length) {
+          blkList.innerHTML = `<div class="rounded-xl border border-dashed border-[#E2DFD7] p-6 text-center text-sm text-[#5F636E]">Brak blokerów w tym widoku.</div>`;
+        }
+
+        filteredBlockers.forEach(({ task, blocker }) => {
+          const card = document.createElement('div');
+          card.className = `rounded-xl border p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+            blocker.resolved ? 'bg-[#FAF9F6] border-[#E2DFD7]' : 'bg-red-50/45 border-red-200'
+          }`;
+          card.innerHTML = `
+            <div class="space-y-1 min-w-0">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-[11px] font-bold px-2 py-0.5 rounded-md ${blocker.resolved ? 'bg-emerald-50 text-emerald-700' : 'bg-red-600 text-white'}">
+                  ${blocker.resolved ? 'Rozwiązany' : 'Otwarty'}
+                </span>
+                <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-white border border-[#E2DFD7]">${esc(blocker.category)}</span>
+                <span class="text-[11px] text-[#5F636E] tabular-nums">od ${blocker.createdAt}</span>
+              </div>
+              <div class="text-sm font-bold text-[#181A1F]">${esc(blocker.title)}</div>
+              <div class="text-xs text-[#5F636E]">Zadanie: <strong class="text-[#181A1F]">${esc(task.title)}</strong> &bull; Odp.: ${esc(blocker.owner)}</div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              ${!blocker.resolved
+                ? `<button type="button" class="resolve-blk-btn px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">Rozwiąż</button>`
+                : ''}
+              <button type="button" class="open-task-btn px-3 py-2 rounded-xl bg-white hover:bg-[#F6F5F1] border border-[#E2DFD7] text-xs font-semibold text-[#181A1F] transition">Zadanie</button>
+            </div>
+          `;
+
+          const resolveBtn = card.querySelector('.resolve-blk-btn');
+          if (resolveBtn) {
+            resolveBtn.addEventListener('click', () => resolveBlocker(task.id, blocker.id));
+          }
+          card.querySelector('.open-task-btn').addEventListener('click', () => openTaskDrawer(task.id));
+          blkList.appendChild(card);
+        });
+
+        blkSection.appendChild(blkList);
+
+        wrapper.appendChild(msSection);
+        wrapper.appendChild(blkSection);
+        container.innerHTML = '';
+        container.appendChild(wrapper);
+      }
+
+      /* =========================================================================
+       * OPERACJE NA ZADANIACH I BLOKERACH
+       * ========================================================================= */
+      function createTask(overrides = {}) {
+        const start = overrides.startDate || todayIso();
+        const isMilestone = Boolean(overrides.isMilestone);
+        const task = {
+          id: uid('t'),
+          title: overrides.title || 'Nowe zadanie budowlane',
+          description: overrides.description || '',
+          trade: overrides.trade || TRADES[0],
+          crew: overrides.crew || 'Ekipa ogólna',
+          status: overrides.status || 'todo',
+          priority: overrides.priority || 'średni',
+          startDate: start,
+          endDate: isMilestone ? start : (overrides.endDate || addDays(start, 3)),
+          milestoneId: overrides.milestoneId || '',
+          isMilestone,
+          manualProgress: 0,
+          subtasks: [],
+          dependencies: [],
+          blockers: []
+        };
+        state.tasks.unshift(task);
+        saveState();
+        renderAll();
+        return task;
+      }
+
+      function moveTaskStatus(taskId, nextStatus) {
+        const task = state.tasks.find((t) => t.id === taskId);
+        if (!task) return;
+        task.status = nextStatus;
+        if (nextStatus === 'done' && !task.subtasks.length) {
+          task.manualProgress = 100;
+        }
+        saveState();
+        renderAll();
+      }
+
+      function resolveBlocker(taskId, blockerId) {
+        const task = state.tasks.find((t) => t.id === taskId);
+        if (!task) return;
+        const blk = task.blockers.find((b) => b.id === blockerId);
+        if (!blk) return;
+        blk.resolved = true;
+
+        const remainingOpen = getOpenBlockers(task).length;
+        saveState();
+        renderAll();
+
+        if (remainingOpen === 0 && task.status === 'blocked') {
+          openChoiceModal({
+            title: 'Ostatni bloker rozwiązany',
+            message: `Zadanie „${task.title}” nie ma już otwartych blokerów. Jaki status ustawić?`,
+            actions: [
+              {
+                label: 'Zostaw Zablokowane',
+                onClick: () => {}
+              },
+              {
+                label: 'Do zrobienia',
+                onClick: () => {
+                  task.status = 'todo';
+                  saveState();
+                  renderAll();
+                }
+              },
+              {
+                label: 'W trakcie',
+                className: 'px-3.5 py-2 rounded-xl text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white',
+                onClick: () => {
+                  task.status = 'in_progress';
+                  saveState();
+                  renderAll();
+                }
+              }
+            ]
+          });
+        } else {
+          showToast('Bloker oznaczony jako rozwiązany.', 'success');
+        }
+      }
+
+      /* =========================================================================
+       * PANEL BOCZNY SZCZEGÓŁÓW ZADANIA
+       * ========================================================================= */
+      function openTaskDrawer(taskId) {
+        selectedTaskId = taskId;
+        renderDrawer();
+        document.getElementById('drawerBackdrop').classList.remove('hidden');
+        document.getElementById('taskDrawer').classList.remove('translate-x-full');
+      }
+
+      function closeTaskDrawer() {
+        selectedTaskId = null;
+        document.getElementById('drawerBackdrop').classList.add('hidden');
+        document.getElementById('taskDrawer').classList.add('translate-x-full');
+      }
+
+      function renderDrawer() {
+        const task = state.tasks.find((t) => t.id === selectedTaskId);
+        if (!task) return;
+
+        const map = getTaskMap();
+        const progress = getTaskProgress(task);
+        const hasSubtasks = task.subtasks.length > 0;
+
+        document.getElementById('drawerBadge').textContent = task.isMilestone ? 'Punkt kontrolny' : task.trade;
+        document.getElementById('drawerIdLabel').textContent = task.id;
+
+        const availableDeps = state.tasks.filter(
+          (other) => other.id !== task.id && !task.dependencies.includes(other.id)
+        );
+
+        const body = document.getElementById('drawerBody');
+        body.innerHTML = `
+          <div class="space-y-3">
+            <div>
+              <label class="block text-xs font-semibold text-[#5F636E] mb-1">Tytuł zadania</label>
+              <input id="editTitle" type="text" value="${esc(task.title)}" class="w-full px-3 py-2 rounded-xl bg-[#F6F5F1] border border-[#E2DFD7] text-sm font-semibold focus:bg-white focus:border-[#D95D1E] focus:outline-none" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-[#5F636E] mb-1">Opis techniczny / uwagi</label>
+              <textarea id="editDesc" rows="2" class="w-full px-3 py-2 rounded-xl bg-[#F6F5F1] border border-[#E2DFD7] text-sm focus:bg-white focus:border-[#D95D1E] focus:outline-none">${esc(task.description)}</textarea>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label class="block text-xs font-semibold text-[#5F636E] mb-1">Branża</label>
+                <select id="editTrade" class="w-full px-3 py-2 rounded-xl bg-[#F6F5F1] border border-[#E2DFD7] text-sm">
+                  ${TRADES.map((tr) => `<option value="${esc(tr)}" ${tr === task.trade ? 'selected' : ''}>${esc(tr)}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-[#5F636E] mb-1">Ekipa</label>
+                <input id="editCrew" type="text" value="${esc(task.crew)}" class="w-full px-3 py-2 rounded-xl bg-[#F6F5F1] border border-[#E2DFD7] text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-[#5F636E] mb-1">Status</label>
+                <select id="editStatus" class="w-full px-3 py-2 rounded-xl bg-[#F6F5F1] border border-[#E2DFD7] text-sm">
+                  ${STATUSES.map((s) => `<option value="${s.key}" ${s.key === task.status ? 'selected' : ''}>${s.label}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-[#5F636E] mb-1">Priorytet</label>
+                <select id="editPriority" class="w-full px-3 py-2 rounded-xl bg-[#F6F5F1] border border-[#E2DFD7] text-sm">
+                  ${PRIORITIES.map((p) => `<option value="${p.key}" ${p.key === task.priority ? 'selected' : ''}>${p.label}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-[#5F636E] mb-1">Start</label>
+                <input id="editStart" type="date" value="${task.startDate}" class="w-full px-3 py-2 rounded-xl bg-[#F6F5F1] border border-[#E2DFD7] text-sm tabular-nums" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-[#5F636E] mb-1">Koniec</label>
+                <input id="editEnd" type="date" value="${task.endDate}" ${task.isMilestone ? 'disabled' : ''} class="w-full px-3 py-2 rounded-xl bg-[#F6F5F1] border border-[#E2DFD7] text-sm tabular-nums disabled:opacity-50" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center">
+              <div>
+                <label class="block text-xs font-semibold text-[#5F636E] mb-1">Kamień milowy</label>
+                <select id="editMilestone" class="w-full px-3 py-2 rounded-xl bg-[#F6F5F1] border border-[#E2DFD7] text-sm">
+                  <option value="">Brak powiązania</option>
+                  ${state.milestones.map((m) => `<option value="${m.id}" ${m.id === task.milestoneId ? 'selected' : ''}>${esc(m.title)}</option>`).join('')}
+                </select>
+              </div>
+              <label class="inline-flex items-center gap-2 pt-4 text-sm font-medium cursor-pointer">
+                <input id="editIsMilestone" type="checkbox" ${task.isMilestone ? 'checked' : ''} class="w-4 h-4 accent-amber-600" />
+                <span>Punkt kontrolny (romb na Gantcie)</span>
+              </label>
+            </div>
+
+            <div class="rounded-xl bg-[#F6F5F1] border border-[#E2DFD7] p-3 space-y-1.5">
+              <div class="flex items-center justify-between text-xs font-semibold">
+                <span>Postęp wykonania ${hasSubtasks ? '(wyliczany z podzadań)' : '(ręczny)'}</span>
+                <span class="tabular-nums font-bold">${progress}%</span>
+              </div>
+              <input id="editManualProgress" type="range" min="0" max="100" value="${progress}" ${hasSubtasks ? 'disabled' : ''} class="w-full accent-[#D95D1E] disabled:opacity-50" />
+            </div>
+          </div>
+
+          <!-- Podzadania -->
+          <div class="pt-4 border-t border-[#E2DFD7] space-y-2.5">
+            <h3 class="text-sm font-bold text-[#181A1F]">Podzadania (${task.subtasks.filter((s) => s.done).length}/${task.subtasks.length})</h3>
+            <div class="space-y-1.5">
+              ${task.subtasks.map((sub) => `
+                <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#FAF9F6] border border-[#E2DFD7]">
+                  <label class="flex items-center gap-2.5 text-sm flex-1 cursor-pointer">
+                    <input type="checkbox" data-sub-toggle="${sub.id}" ${sub.done ? 'checked' : ''} class="w-4 h-4 accent-emerald-600" />
+                    <span class="${sub.done ? 'line-through text-[#5F636E]' : 'text-[#181A1F]'}">${esc(sub.title)}</span>
+                  </label>
+                  <button type="button" data-sub-del="${sub.id}" class="text-xs font-semibold text-red-600 hover:underline px-1">Usuń</button>
+                </div>
+              `).join('') || '<p class="text-xs text-[#5F636E]">Brak podzadań — postęp ustawiasz ręcznie.</p>'}
+            </div>
+            <form id="addSubtaskForm" class="flex gap-2">
+              <input type="text" required placeholder="Dodaj krok kontrolny..." class="flex-1 px-3 py-2 rounded-xl bg-[#F6F5F1] border border-[#E2DFD7] text-sm" />
+              <button type="submit" class="px-3.5 py-2 rounded-xl bg-[#181A1F] text-white text-xs font-semibold">Dodaj</button>
+            </form>
+          </div>
+
+          <!-- Zależności koniec -> start -->
+          <div class="pt-4 border-t border-[#E2DFD7] space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="text-sm font-bold text-[#181A1F]">Poprzedniki (koniec &rarr; start)</h3>
+              ${task.dependencies.length ? '<button type="button" id="snapAfterDepsBtn" class="text-xs font-semibold text-[#D95D1E] hover:underline">Ustaw start po poprzedniku</button>' : ''}
+            </div>
+            <div class="space-y-1.5">
+              ${task.dependencies.map((depId) => {
+                const prev = map.get(depId);
+                if (!prev) return '';
+                const conflict = hasDependencyConflict(task, prev);
+                return `
+                  <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border ${conflict ? 'bg-red-50/60 border-red-200' : 'bg-[#FAF9F6] border-[#E2DFD7]'}">
+                    <div class="min-w-0">
+                      <div class="text-xs font-bold truncate">${esc(prev.title)}</div>
+                      <div class="text-[11px] text-[#5F636E] tabular-nums">
+                        Koniec: ${prev.endDate} &bull; ${STATUSES.find((s) => s.key === prev.status)?.label || prev.status}
+                        ${conflict ? ' &bull; <strong class="text-red-700">Konflikt</strong>' : ''}
+                      </div>
+                    </div>
+                    <button type="button" data-dep-del="${depId}" class="text-xs font-semibold text-red-600 hover:underline shrink-0">Usuń</button>
+                  </div>
+                `;
+              }).join('') || '<p class="text-xs text-[#5F636E]">Brak poprzedników.</p>'}
+            </div>
+            <form id="addDepForm" class="flex gap-2">
+              <select class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[#F6F5F1] border border-[#E2DFD7] text-sm">
+                <option value="">Wybierz zadanie poprzedzające...</option>
+                ${availableDeps.map((other) => `<option value="${other.id}">${esc(other.title)} (koniec ${other.endDate})</option>`).join('')}
+              </select>
+              <button type="submit" class="px-3.5 py-2 rounded-xl bg-[#181A1F] text-white text-xs font-semibold">Powiąż</button>
+            </form>
+          </div>
+
+          <!-- Blokery -->
+          <div class="pt-4 border-t border-[#E2DFD7] space-y-2.5">
+            <h3 class="text-sm font-bold text-[#181A1F]">Blokery (${getOpenBlockers(task).length} otwarte)</h3>
+            <div class="space-y-1.5">
+              ${task.blockers.map((b) => `
+                <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border ${b.resolved ? 'bg-[#FAF9F6] border-[#E2DFD7]' : 'bg-red-50/50 border-red-200'}">
+                  <div class="min-w-0">
+                    <div class="text-xs font-bold ${b.resolved ? 'line-through text-[#5F636E]' : 'text-[#181A1F]'}">${esc(b.title)}</div>
+                    <div class="text-[11px] text-[#5F636E]">${esc(b.category)} &bull; ${esc(b.owner)}</div>
+                  </div>
+                  ${!b.resolved
+                    ? `<button type="button" data-blk-resolve="${b.id}" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold shrink-0">Rozwiąż</button>`
+                    : '<span class="text-[11px] font-semibold text-emerald-700 shrink-0">OK</span>'}
+                </div>
+              `).join('') || '<p class="text-xs text-[#5F636E]">Brak zgłoszonych blokerów.</p>'}
+            </div>
+            <form id="addBlockerForm" class="rounded-xl bg-[#F6F5F1] border border-[#E2DFD7] p-3 space-y-2">
+              <input name="title" type="text" required placeholder="Opis blokera (np. brak zgody, mróz, brak materiału)..." class="w-full px-3 py-2 rounded-xl bg-white border border-[#E2DFD7] text-sm" />
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <select name="category" class="px-3 py-2 rounded-xl bg-white border border-[#E2DFD7] text-sm">
+                  ${BLOCKER_CATEGORIES.map((c) => `<option value="${c}">${c}</option>`).join('')}
+                </select>
+                <input name="owner" type="text" value="Kierownik budowy" placeholder="Odpowiedzialny" class="px-3 py-2 rounded-xl bg-white border border-[#E2DFD7] text-sm" />
+              </div>
+              <label class="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
+                <input name="autoBlock" type="checkbox" checked class="w-4 h-4 accent-red-600" />
+                <span>Automatycznie ustaw status zadania na „Zablokowane”</span>
+              </label>
+              <button type="submit" class="w-full py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition">
+                + Dodaj bloker
+              </button>
+            </form>
+          </div>
+
+          <!-- Usuwanie zadania -->
+          <div class="pt-4 border-t border-[#E2DFD7] flex justify-end">
+            <button id="deleteTaskBtn" type="button" class="px-3.5 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold transition">
+              Usuń zadanie
+            </button>
+          </div>
+        `;
+
+        // Podpięcie zdarzeń edycji
+        const commit = (rerenderDrawer = false) => {
+          saveState();
+          renderAll();
+          if (rerenderDrawer) renderDrawer();
+        };
+
+        body.querySelector('#editTitle').addEventListener('change', (e) => {
+          task.title = e.target.value.trim() || task.title;
+          commit();
+        });
+        body.querySelector('#editDesc').addEventListener('change', (e) => {
+          task.description = e.target.value;
+          commit();
+        });
+        body.querySelector('#editTrade').addEventListener('change', (e) => {
+          task.trade = e.target.value;
+          commit(true);
+        });
+        body.querySelector('#editCrew').addEventListener('change', (e) => {
+          task.crew = e.target.value.trim() || 'Nieprzypisana';
+          commit();
+        });
+        body.querySelector('#editStatus').addEventListener('change', (e) => {
+          moveTaskStatus(task.id, e.target.value);
+          renderDrawer();
+        });
+        body.querySelector('#editPriority').addEventListener('change', (e) => {
+          task.priority = e.target.value;
+          commit();
+        });
+        body.querySelector('#editStart').addEventListener('change', (e) => {
+          if (!e.target.value) return;
+          task.startDate = e.target.value;
+          if (task.isMilestone || task.endDate < task.startDate) {
+            task.endDate = task.startDate;
+          }
+          commit(true);
+        });
+        body.querySelector('#editEnd').addEventListener('change', (e) => {
+          if (!e.target.value) return;
+          task.endDate = e.target.value < task.startDate ? task.startDate : e.target.value;
+          commit(true);
+        });
+        body.querySelector('#editMilestone').addEventListener('change', (e) => {
+          task.milestoneId = e.target.value;
+          commit();
+        });
+        body.querySelector('#editIsMilestone').addEventListener('change', (e) => {
+          task.isMilestone = e.target.checked;
+          if (task.isMilestone) task.endDate = task.startDate;
+          commit(true);
+        });
+        body.querySelector('#editManualProgress').addEventListener('input', (e) => {
+          task.manualProgress = Number(e.target.value) || 0;
+          commit();
+        });
+
+        body.querySelectorAll('[data-sub-toggle]').forEach((cb) => {
+          cb.addEventListener('change', () => {
+            const sub = task.subtasks.find((s) => s.id === cb.dataset.subToggle);
+            if (sub) sub.done = cb.checked;
+            commit(true);
+          });
+        });
+
+        body.querySelectorAll('[data-sub-del]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            task.subtasks = task.subtasks.filter((s) => s.id !== btn.dataset.subDel);
+            commit(true);
+          });
+        });
+
+        body.querySelector('#addSubtaskForm').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const input = e.target.querySelector('input');
+          const title = input.value.trim();
+          if (!title) return;
+          task.subtasks.push({ id: uid('sub'), title, done: false });
+          commit(true);
+        });
+
+        body.querySelector('#addDepForm').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const depId = e.target.querySelector('select').value;
+          if (!depId) return;
+          if (wouldCreateCycle(task.id, depId)) {
+            showToast('Nie można dodać zależności — powstałby cykl.', 'error');
+            return;
+          }
+          task.dependencies.push(depId);
+          commit(true);
+        });
+
+        body.querySelectorAll('[data-dep-del]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            task.dependencies = task.dependencies.filter((id) => id !== btn.dataset.depDel);
+            commit(true);
+          });
+        });
+
+        const snapBtn = body.querySelector('#snapAfterDepsBtn');
+        if (snapBtn) {
+          snapBtn.addEventListener('click', () => {
+            let latest = null;
+            task.dependencies.forEach((depId) => {
+              const prev = map.get(depId);
+              if (!prev) return;
+              const candidate = task.isMilestone ? prev.endDate : addDays(prev.endDate, 1);
+              if (!latest || candidate > latest) latest = candidate;
+            });
+            if (latest) {
+              const dur = task.isMilestone ? 0 : Math.max(0, diffDays(task.startDate, task.endDate));
+              task.startDate = latest;
+              task.endDate = task.isMilestone ? latest : addDays(latest, dur);
+              commit(true);
+              showToast('Przesunięto start zadania po poprzedniku.', 'success');
+            }
+          });
+        }
+
+        body.querySelectorAll('[data-blk-resolve]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            resolveBlocker(task.id, btn.dataset.blkResolve);
+            renderDrawer();
+          });
+        });
+
+        body.querySelector('#addBlockerForm').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          const title = String(fd.get('title') || '').trim();
+          if (!title) return;
+          task.blockers.push({
+            id: uid('blk'),
+            title,
+            category: String(fd.get('category') || 'Materiał'),
+            owner: String(fd.get('owner') || 'Kierownik budowy').trim() || 'Kierownik budowy',
+            resolved: false,
+            createdAt: todayIso()
+          });
+          if (fd.get('autoBlock')) {
+            task.status = 'blocked';
+          }
+          commit(true);
+          showToast('Dodano bloker.', 'warning');
+        });
+
+        body.querySelector('#deleteTaskBtn').addEventListener('click', () => {
+          openChoiceModal({
+            title: 'Usunąć zadanie?',
+            message: `Zadanie „${task.title}” zostanie usunięte wraz z powiązaniami.`,
+            actions: [
+              { label: 'Anuluj' },
+              {
+                label: 'Usuń',
+                className: 'px-3.5 py-2 rounded-xl text-sm font-semibold bg-red-600 hover:bg-red-700 text-white',
+                onClick: () => {
+                  state.tasks = state.tasks
+                    .filter((t) => t.id !== task.id)
+                    .map((t) => ({
+                      ...t,
+                      dependencies: t.dependencies.filter((d) => d !== task.id)
+                    }));
+                  closeTaskDrawer();
+                  saveState();
+                  renderAll();
+                  showToast('Usunięto zadanie.', 'info');
+                }
+              }
+            ]
+          });
+        });
+      }
+
+      /* =========================================================================
+       * GŁÓWNA PĘTLA RENDEROWANIA I ZDARZENIA GLOBALNE
+       * ========================================================================= */
+      function renderAll() {
+        renderHeaderAndFilters();
+        renderKpis();
+
+        const container = document.getElementById('viewContainer');
+        if (state.activeView === 'kanban') {
+          renderKanban(container);
+        } else if (state.activeView === 'gantt') {
+          renderGantt(container);
+        } else {
+          renderMilestonesAndBlockers(container);
+        }
+      }
+
+      document.getElementById('projectNameInput').addEventListener('change', (e) => {
+        state.projectName = e.target.value.trim() || 'PlanBud — Budowa';
+        saveState();
+      });
+
+      document.querySelectorAll('.view-tab').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.activeView = btn.dataset.view;
+          saveState();
+          renderAll();
+        });
+      });
+
+      document.getElementById('newTaskBtn').addEventListener('click', () => {
+        const created = createTask({
+          title: 'Nowe roboty budowlane',
+          milestoneId: state.filters.milestoneId || '',
+          trade: state.filters.trade || TRADES[0]
+        });
+        openTaskDrawer(created.id);
+      });
+
+      // Filtry
+      document.getElementById('searchInput').addEventListener('input', (e) => {
+        state.filters.search = e.target.value;
+        saveState();
+        renderAll();
+      });
+      document.getElementById('tradeFilter').addEventListener('change', (e) => {
+        state.filters.trade = e.target.value;
+        saveState();
+        renderAll();
+      });
+      document.getElementById('crewFilter').addEventListener('change', (e) => {
+        state.filters.crew = e.target.value;
+        saveState();
+        renderAll();
+      });
+      document.getElementById('milestoneFilter').addEventListener('change', (e) => {
+        state.filters.milestoneId = e.target.value;
+        saveState();
+        renderAll();
+      });
+      document.getElementById('onlyBlockedToggle').addEventListener('change', (e) => {
+        state.filters.onlyBlocked = e.target.checked;
+        saveState();
+        renderAll();
+      });
+      document.getElementById('clearFiltersBtn').addEventListener('click', () => {
+        state.filters = { search: '', trade: '', crew: '', milestoneId: '', onlyBlocked: false };
+        saveState();
+        renderAll();
+      });
+
+      // Menu kopii zapasowej
+      const backupBtn = document.getElementById('backupMenuBtn');
+      const backupDropdown = document.getElementById('backupMenuDropdown');
+      backupBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        backupDropdown.classList.toggle('hidden');
+      });
+      document.addEventListener('click', (e) => {
+        if (!e.target.closest('#backupMenuWrap')) {
+          backupDropdown.classList.add('hidden');
+        }
+      });
+
+      document.getElementById('exportJsonBtn').addEventListener('click', () => {
+        backupDropdown.classList.add('hidden');
+        const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `planbud-${todayIso()}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('Wyeksportowano kopię JSON.', 'success');
+      });
+
+      const importInput = document.getElementById('importJsonInput');
+      document.getElementById('importJsonBtn').addEventListener('click', () => {
+        backupDropdown.classList.add('hidden');
+        importInput.click();
+      });
+      importInput.addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(String(reader.result || ''));
+            state = normalizeState(parsed);
+            closeTaskDrawer();
+            saveState();
+            renderAll();
+            showToast('Zaimportowano harmonogram z JSON.', 'success');
+          } catch {
+            showToast('Nieprawidłowy plik JSON.', 'error');
+          } finally {
+            importInput.value = '';
+          }
+        };
+        reader.readAsText(file);
+      });
+
+      document.getElementById('resetDemoBtn').addEventListener('click', () => {
+        backupDropdown.classList.add('hidden');
+        openChoiceModal({
+          title: 'Przywrócić dane przykładowe?',
+          message: 'Bieżący harmonogram zostanie zastąpiony startowym planem budowy domu jednorodzinnego.',
+          actions: [
+            { label: 'Anuluj' },
+            {
+              label: 'Resetuj',
+              className: 'px-3.5 py-2 rounded-xl text-sm font-semibold bg-red-600 hover:bg-red-700 text-white',
+              onClick: () => {
+                state = buildSeedState();
+                closeTaskDrawer();
+                saveState();
+                renderAll();
+                showToast('Przywrócono dane przykładowe.', 'info');
+              }
+            }
+          ]
+        });
+      });
+
+      document.getElementById('closeDrawerBtn').addEventListener('click', closeTaskDrawer);
+      document.getElementById('drawerBackdrop').addEventListener('click', closeTaskDrawer);
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          closeTaskDrawer();
+          document.getElementById('modalBackdrop').classList.add('hidden');
+        }
+      });
+
+      renderAll();
+    })();
+  </script>
+</body>
+</html>
