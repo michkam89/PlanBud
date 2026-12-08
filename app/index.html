@@ -61,12 +61,8 @@
       outline: 2px dashed #D95D1E;
       outline-offset: -4px;
     }
-    /* Uchwyty zmiany długości paska Gantta */
-    .gantt-handle {
-      touch-action: none;
-    }
+    /* Pasek Gantta: przeciąganie tylko myszą, palec przewija oś czasu */
     .gantt-bar {
-      touch-action: none;
       user-select: none;
     }
     /* Cienkie paski przewijania */
@@ -374,6 +370,7 @@
       let state = loadState();
       let lastSaved = structuredClone(state);
       let selectedTaskId = null;
+      let ganttScroll = null; // { left, minDate } albo null = przewiń do „Dziś”
 
       // <merge-core>
       // Czyste funkcje: znaczniki zmian (updatedAt, nagrobki w deleted) i scalanie dwóch stanów.
@@ -1135,6 +1132,7 @@
         toolbar.querySelectorAll('.gantt-scale-btn').forEach((btn) => {
           btn.addEventListener('click', () => {
             state.ganttScale = btn.dataset.scale;
+            ganttScroll = null;
             saveState();
             renderGantt(container);
           });
@@ -1382,13 +1380,26 @@
         if (alignBtn) {
           alignBtn.addEventListener('click', alignScheduleByDependencies);
         }
-        rightScroll.scrollLeft = Math.max(0, todayOffsetPx - 180);
+        // Przewinięcie zostaje między renderami; kompensujemy przesunięcie początku osi (minDate).
+        rightScroll.scrollLeft = ganttScroll
+          ? ganttScroll.left + diffDays(minDate, ganttScroll.minDate) * pxPerDay
+          : Math.max(0, todayOffsetPx - 180);
+        rightScroll.addEventListener('scroll', () => {
+          ganttScroll = { left: rightScroll.scrollLeft, minDate };
+        });
       }
 
       function attachGanttDrag(barEl, task, pxPerDay, onCommit) {
         let dragState = null;
 
+        let suppressClick = false;
+        barEl.addEventListener('click', () => {
+          if (suppressClick) suppressClick = false;
+          else openTaskDrawer(task.id);
+        });
+
         barEl.addEventListener('pointerdown', (e) => {
+          if (e.pointerType !== 'mouse') return;
           const edge = e.target.dataset?.edge || 'move';
           dragState = {
             edge,
@@ -1426,10 +1437,9 @@
             barEl.releasePointerCapture(e.pointerId);
           } catch {}
           if (wasMoved) {
+            suppressClick = true;
             saveState();
             onCommit();
-          } else {
-            openTaskDrawer(task.id);
           }
         });
       }
@@ -2105,6 +2115,7 @@
 
       document.querySelectorAll('.view-tab').forEach((btn) => {
         btn.addEventListener('click', () => {
+          if (btn.dataset.view !== state.activeView) ganttScroll = null;
           state.activeView = btn.dataset.view;
           saveState();
           renderAll();
