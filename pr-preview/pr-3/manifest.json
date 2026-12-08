@@ -1,0 +1,13 @@
+{
+  "name": "PlanBud — Dziennik i harmonogram budowy",
+  "short_name": "PlanBud",
+  "description": "Dziennik budowy i harmonogram prac",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#F6F5F1",
+  "theme_color": "#181A1F",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
