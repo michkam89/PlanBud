@@ -681,7 +681,11 @@
           // Dzieci nowego zadania liczą się razem z nim (jedno added).
           const childCounts = l ? counts : { added: 0, updated: 0, removed: 0 };
           const children = (key) => mergeById((l && l[key]) || [], (i && i[key]) || [], deleted, childCounts, stamp, newer, true);
-          return { ...newer(l, i), subtasks: children('subtasks'), blockers: children('blockers') };
+          const own = newer(l, i);
+          // Zadanie, które przetrwało nagrobek, dostaje znacznik swojego najnowszego dziecka,
+          // żeby nie zniknęło po usunięciu tego dziecka.
+          if (Object.hasOwn(deleted, own.id)) own.updatedAt = Math.max(...[l, i].filter(Boolean).map(taskStamp));
+          return { ...own, subtasks: children('subtasks'), blockers: children('blockers') };
         }, false);
         const ids = new Set(merged.map((t) => t.id));
         const localTasks = new Map((local.tasks || []).map((t) => [t.id, t]));

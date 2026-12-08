@@ -110,6 +110,22 @@ test('mergeStates: zadanie usunięte lokalnie (10), w incoming blokada 20 → za
   assert.equal(m.added, 1);
 });
 
+test('mergeStates: przywrócone zadanie zostaje po usunięciu dziecka, które je przywróciło', () => {
+  const local = st({ deleted: { t1: 10 } });
+  const incoming = st({ tasks: [task('t1', { updatedAt: 5, blockers: [blk('b1', { updatedAt: 20 })] })] });
+  const m = mergeStates(local, incoming);
+  assert.equal(m.state.tasks[0].updatedAt, 20);
+  assert.deepEqual(counts(mergeStates(m.state, incoming)), { added: 0, updated: 0, removed: 0 });
+  assert.deepEqual(mergeStates(m.state, incoming).state, m.state);
+  const s2 = clone(m.state);
+  s2.tasks[0].blockers = [];
+  const s3 = stampChanges(m.state, s2, 30);
+  assert.equal(s3.deleted.b1, 30);
+  const after = mergeStates(s3, st({ projectName: '' }));
+  assert.deepEqual(after.state.tasks.map((t) => t.id), ['t1']);
+  assert.deepEqual(counts(after), { added: 0, updated: 0, removed: 0 });
+});
+
 test('mergeStates: zadanie usunięte lokalnie (30), w incoming znaczniki ≤ 20 → zadania brak, removed 0', () => {
   const local = st({ deleted: { t1: 30 } });
   const incoming = st({ tasks: [task('t1', { updatedAt: 20, subtasks: [sub('s1', { updatedAt: 15 })], blockers: [blk('b1', { updatedAt: 20 })] })] });
