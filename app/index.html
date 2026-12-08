@@ -614,6 +614,94 @@
       let state = loadState();
       let selectedTaskId = null;
 
+      // <merge-core>
+      // Czyste funkcje: znaczniki zmian (updatedAt, nagrobki w deleted) i scalanie dwóch stanów.
+      function stamp(x) { return x.updatedAt || 0; }
+
+      // JSON elementu bez updatedAt; dla zadania także bez subtasks i blockers.
+      function ownJson(x) {
+        const { updatedAt, subtasks, blockers, ...own } = x;
+        return JSON.stringify(own);
+      }
+
+      function stampChanges(prev, next, now) {
+        if (prev === null) return next;
+        const before = new Map();
+        for (const m of prev.milestones || []) before.set(m.id, ownJson(m));
+        for (const t of prev.tasks || []) {
+          before.set(t.id, ownJson(t));
+          for (const c of [...(t.subtasks || []), ...(t.blockers || [])]) before.set(c.id, ownJson(c));
+        }
+        const seen = new Set();
+        const touch = (x) => {
+          seen.add(x.id);
+          return before.get(x.id) === ownJson(x) ? { ...x } : { ...x, updatedAt: now };
+        };
+        const milestones = (next.milestones || []).map(touch);
+        const tasks = (next.tasks || []).map((t) => ({
+          ...touch(t),
+          subtasks: (t.subtasks || []).map(touch),
+          blockers: (t.blockers || []).map(touch)
+        }));
+        const deleted = { ...(next.deleted || {}) };
+        for (const id of before.keys()) if (!seen.has(id)) deleted[id] = now;
+        return { ...next, milestones, tasks, deleted };
+      }
+
+      // Scala listy po id. Wygrywa największy znacznik; remis: local > nagrobek > incoming.
+      // effStamp: znacznik do porównania z nagrobkiem; combine(l, i): wersja wynikowa.
+      function mergeById(locals, incomings, deleted, counts, effStamp, combine, countUpdated) {
+        const inc = new Map(incomings.map((x) => [x.id, x]));
+        const localIds = new Set(locals.map((x) => x.id));
+        const out = [];
+        const take = (l, i) => {
+          const id = (l || i).id;
+          const tomb = Object.hasOwn(deleted, id) ? deleted[id] : -Infinity;
+          const alive = (l && effStamp(l) >= tomb) || (i && effStamp(i) > tomb);
+          if (!alive) { if (l) counts.removed++; return; }
+          const merged = combine(l, i);
+          if (!l) counts.added++;
+          else if (countUpdated && ownJson(merged) !== ownJson(l)) counts.updated++;
+          out.push(merged);
+        };
+        for (const l of locals) take(l, inc.get(l.id) || null);
+        for (const i of incomings) if (!localIds.has(i.id)) take(null, i);
+        return out;
+      }
+
+      function newer(l, i) { return { ...(!i || (l && stamp(l) >= stamp(i)) ? l : i) }; }
+
+      function mergeStates(local, incoming) {
+        const deleted = { ...(local.deleted || {}) };
+        for (const [id, ms] of Object.entries(incoming.deleted || {})) deleted[id] = Math.max(deleted[id] || 0, ms);
+        const counts = { added: 0, updated: 0, removed: 0 };
+        const taskStamp = (t) => Math.max(stamp(t), ...(t.subtasks || []).map(stamp), ...(t.blockers || []).map(stamp));
+        const milestones = mergeById(local.milestones || [], incoming.milestones || [], deleted, counts, stamp, newer, true);
+        const merged = mergeById(local.tasks || [], incoming.tasks || [], deleted, counts, taskStamp, (l, i) => {
+          // Dzieci nowego zadania liczą się razem z nim (jedno added).
+          const childCounts = l ? counts : { added: 0, updated: 0, removed: 0 };
+          const children = (key) => mergeById((l && l[key]) || [], (i && i[key]) || [], deleted, childCounts, stamp, newer, true);
+          return { ...newer(l, i), subtasks: children('subtasks'), blockers: children('blockers') };
+        }, false);
+        const ids = new Set(merged.map((t) => t.id));
+        const localTasks = new Map((local.tasks || []).map((t) => [t.id, t]));
+        const tasks = merged.map((t) => {
+          const out = { ...t, dependencies: (t.dependencies || []).filter((d) => ids.has(d)) };
+          const l = localTasks.get(t.id);
+          if (l && ownJson(out) !== ownJson(l)) counts.updated++;
+          return out;
+        });
+        const state = {
+          ...local,
+          projectName: local.projectName || incoming.projectName || '',
+          milestones,
+          tasks,
+          deleted
+        };
+        return { state, ...counts };
+      }
+      // </merge-core>
+
       function normalizeState(raw) {
         const seed = buildSeedState();
         if (!raw || typeof raw !== 'object') return seed;
