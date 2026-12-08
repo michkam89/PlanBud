@@ -61,12 +61,8 @@
       outline: 2px dashed #D95D1E;
       outline-offset: -4px;
     }
-    /* Uchwyty zmiany długości paska Gantta */
-    .gantt-handle {
-      touch-action: none;
-    }
+    /* Pasek Gantta: przeciąganie tylko myszą, palec przewija oś czasu */
     .gantt-bar {
-      touch-action: none;
       user-select: none;
     }
     /* Cienkie paski przewijania */
@@ -208,8 +204,12 @@
   <div id="drawerBackdrop" class="hidden fixed inset-0 bg-[#181A1F]/35 backdrop-blur-[1px] z-40"></div>
   <aside
     id="taskDrawer"
+    role="dialog"
+    aria-modal="true"
+    tabindex="-1"
+    inert
     aria-label="Szczegóły zadania"
-    class="fixed top-0 right-0 h-full w-full max-w-xl bg-white border-l border-[#E2DFD7] shadow-2xl z-50 translate-x-full transition-transform duration-200 flex flex-col"
+    class="outline-none fixed top-0 right-0 h-full w-full max-w-xl bg-white border-l border-[#E2DFD7] shadow-2xl z-50 translate-x-full transition-transform duration-200 flex flex-col"
   >
     <div class="px-4 sm:px-5 py-3.5 border-b border-[#E2DFD7] flex items-center justify-between gap-3 bg-[#F6F5F1]/70">
       <div class="flex items-center gap-2 min-w-0">
@@ -227,17 +227,17 @@
 
   <!-- Modal potwierdzeń (bez alert/confirm) -->
   <div id="modalBackdrop" class="hidden fixed inset-0 bg-[#181A1F]/40 z-50 flex items-center justify-center p-4">
-    <div class="bg-white border border-[#E2DFD7] rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4">
+    <div role="dialog" aria-modal="true" aria-labelledby="modalTitle" class="bg-white border border-[#E2DFD7] rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4">
       <div class="space-y-1.5">
         <h3 id="modalTitle" class="text-base font-bold text-[#181A1F]"></h3>
-        <p id="modalMessage" class="text-sm text-[#5F636E] leading-relaxed"></p>
+        <p id="modalMessage" class="text-sm text-[#5F636E] leading-relaxed whitespace-pre-line max-h-[50vh] overflow-y-auto"></p>
       </div>
       <div id="modalActions" class="flex flex-wrap items-center justify-end gap-2"></div>
     </div>
   </div>
 
   <!-- Powiadomienia toast -->
-  <div id="toastStack" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] pointer-events-none"></div>
+  <div id="toastStack" aria-live="polite" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] pointer-events-none"></div>
 
   <script>
     (() => {
@@ -278,6 +278,8 @@
       /* =========================================================================
        * NARZĘDZIA DATY (UTC-bezpieczne YYYY-MM-DD)
        * ========================================================================= */
+      // <schedule-core>
+      // Czyste funkcje dat i harmonogramu (testy: tests/schedule.test.mjs).
       function todayIso() {
         const now = new Date();
         const y = now.getFullYear();
@@ -308,6 +310,45 @@
         return Math.round((parseIso(endIso) - parseIso(startIso)) / 86400000);
       }
 
+      // Nowe daty zadań, które startują przed końcem poprzednika (koniec -> start), z zachowaniem długości.
+      // Kolejność topologiczna, kaskadowo; zadania w cyklu pomijane. Nie mutuje wejścia.
+      function planAlignment(tasks) {
+        const dates = new Map(tasks.map((t) => [t.id, { startDate: t.startDate, endDate: t.endDate }]));
+        const indegree = new Map(tasks.map((t) => [t.id, 0]));
+        const adj = new Map(tasks.map((t) => [t.id, []]));
+        tasks.forEach((t) => t.dependencies.forEach((depId) => {
+          if (!dates.has(depId)) return;
+          adj.get(depId).push(t.id);
+          indegree.set(t.id, indegree.get(t.id) + 1);
+        }));
+        const byId = new Map(tasks.map((t) => [t.id, t]));
+        const queue = [...indegree].filter(([, deg]) => deg === 0).map(([id]) => id);
+        const shifts = [];
+        while (queue.length) {
+          const task = byId.get(queue.shift());
+          let minStart = null;
+          task.dependencies.forEach((depId) => {
+            const prev = dates.get(depId);
+            if (!prev) return;
+            const candidate = task.isMilestone ? prev.endDate : addDays(prev.endDate, 1);
+            if (!minStart || candidate > minStart) minStart = candidate;
+          });
+          const own = dates.get(task.id);
+          if (minStart && own.startDate < minStart) {
+            const duration = task.isMilestone ? 0 : Math.max(0, diffDays(own.startDate, own.endDate));
+            own.startDate = minStart;
+            own.endDate = addDays(minStart, duration);
+            shifts.push({ id: task.id, ...own });
+          }
+          adj.get(task.id).forEach((nextId) => {
+            indegree.set(nextId, indegree.get(nextId) - 1);
+            if (indegree.get(nextId) === 0) queue.push(nextId);
+          });
+        }
+        return shifts;
+      }
+      // </schedule-core>
+
       function formatShortPl(iso) {
         if (!iso) return '—';
         const [, m, d] = iso.split('-');
@@ -333,6 +374,8 @@
       let state = loadState();
       let lastSaved = structuredClone(state);
       let selectedTaskId = null;
+      let draftTask = null; // { id, json } nowego zadania do czasu pierwszej zmiany
+      let ganttScroll = null; // { left, minDate } albo null = przewiń do „Dziś”
 
       // <merge-core>
       // Czyste funkcje: znaczniki zmian (updatedAt, nagrobki w deleted) i scalanie dwóch stanów.
@@ -610,65 +653,37 @@
         return false;
       }
 
-      // Kaskadowe wyrównanie terminów z zachowaniem długości trwania każdego zadania
+      // Kaskadowe wyrównanie terminów z zachowaniem długości; najpierw podgląd w oknie
       function alignScheduleByDependencies() {
-        const map = getTaskMap();
-        const indegree = new Map();
-        const adj = new Map();
-
-        state.tasks.forEach((t) => {
-          indegree.set(t.id, 0);
-          adj.set(t.id, []);
-        });
-
-        state.tasks.forEach((t) => {
-          t.dependencies.forEach((depId) => {
-            if (map.has(depId)) {
-              adj.get(depId).push(t.id);
-              indegree.set(t.id, indegree.get(t.id) + 1);
-            }
-          });
-        });
-
-        const queue = [];
-        indegree.forEach((deg, id) => {
-          if (deg === 0) queue.push(id);
-        });
-
-        let shifted = 0;
-        while (queue.length) {
-          const id = queue.shift();
-          const task = map.get(id);
-          if (task && task.dependencies.length) {
-            let minStart = null;
-            task.dependencies.forEach((depId) => {
-              const prev = map.get(depId);
-              if (!prev) return;
-              const candidate = task.isMilestone ? prev.endDate : addDays(prev.endDate, 1);
-              if (!minStart || candidate > minStart) {
-                minStart = candidate;
-              }
-            });
-            if (minStart && task.startDate < minStart) {
-              const duration = task.isMilestone ? 0 : Math.max(0, diffDays(task.startDate, task.endDate));
-              task.startDate = minStart;
-              task.endDate = task.isMilestone ? minStart : addDays(minStart, duration);
-              shifted += 1;
-            }
-          }
-          (adj.get(id) || []).forEach((nextId) => {
-            indegree.set(nextId, indegree.get(nextId) - 1);
-            if (indegree.get(nextId) === 0) queue.push(nextId);
-          });
-        }
-
-        saveState();
-        renderAll();
-        if (shifted > 0) {
-          showToast(`Wyrównano terminy dla ${shifted} ${shifted === 1 ? 'zadania' : 'zadań'}.`, 'success');
-        } else {
+        const shifts = planAlignment(state.tasks);
+        if (!shifts.length) {
           showToast('Harmonogram nie wymagał przesunięć.', 'info');
+          return;
         }
+        const map = getTaskMap();
+        const n = shifts.length;
+        const noun = n === 1 ? 'zadania' : 'zadań';
+        const range = (a, b) => `${formatShortPl(a)}–${formatShortPl(b)}`;
+        openChoiceModal({
+          title: `Przesunąć terminy dla ${n} ${noun}?`,
+          message: shifts.map(({ id, startDate, endDate }) => {
+            const t = map.get(id);
+            return `${t.title}: ${range(t.startDate, t.endDate)} → ${range(startDate, endDate)}`;
+          }).join('\n'),
+          actions: [
+            { label: 'Anuluj' },
+            {
+              label: 'Przesuń',
+              className: 'px-3.5 py-2 rounded-xl text-sm font-semibold bg-[#181A1F] hover:bg-[#D95D1E] text-white',
+              onClick: () => {
+                shifts.forEach(({ id, startDate, endDate }) => Object.assign(map.get(id), { startDate, endDate }));
+                saveState();
+                renderAll();
+                showToast(`Wyrównano terminy dla ${n} ${noun}.`, 'success');
+              }
+            }
+          ]
+        });
       }
 
       function getFilteredTasks() {
@@ -1122,6 +1137,7 @@
         toolbar.querySelectorAll('.gantt-scale-btn').forEach((btn) => {
           btn.addEventListener('click', () => {
             state.ganttScale = btn.dataset.scale;
+            ganttScroll = null;
             saveState();
             renderGantt(container);
           });
@@ -1369,13 +1385,26 @@
         if (alignBtn) {
           alignBtn.addEventListener('click', alignScheduleByDependencies);
         }
-        rightScroll.scrollLeft = Math.max(0, todayOffsetPx - 180);
+        // Przewinięcie zostaje między renderami; kompensujemy przesunięcie początku osi (minDate).
+        rightScroll.scrollLeft = ganttScroll
+          ? ganttScroll.left + diffDays(minDate, ganttScroll.minDate) * pxPerDay
+          : Math.max(0, todayOffsetPx - 180);
+        rightScroll.addEventListener('scroll', () => {
+          ganttScroll = { left: rightScroll.scrollLeft, minDate };
+        });
       }
 
       function attachGanttDrag(barEl, task, pxPerDay, onCommit) {
         let dragState = null;
 
+        let suppressClick = false;
+        barEl.addEventListener('click', () => {
+          if (suppressClick) suppressClick = false;
+          else openTaskDrawer(task.id);
+        });
+
         barEl.addEventListener('pointerdown', (e) => {
+          if (e.pointerType !== 'mouse' || e.button !== 0) return;
           const edge = e.target.dataset?.edge || 'move';
           dragState = {
             edge,
@@ -1405,6 +1434,16 @@
           }
         });
 
+        // Przerwane przeciąganie (np. utrata przechwycenia) przywraca daty sprzed przeciągania.
+        const cancelDrag = () => {
+          if (!dragState) return;
+          task.startDate = dragState.origStart;
+          task.endDate = dragState.origEnd;
+          dragState = null;
+        };
+        barEl.addEventListener('pointercancel', cancelDrag);
+        barEl.addEventListener('lostpointercapture', cancelDrag);
+
         barEl.addEventListener('pointerup', (e) => {
           if (!dragState) return;
           const wasMoved = dragState.moved;
@@ -1413,10 +1452,9 @@
             barEl.releasePointerCapture(e.pointerId);
           } catch {}
           if (wasMoved) {
+            suppressClick = true;
             saveState();
             onCommit();
-          } else {
-            openTaskDrawer(task.id);
           }
         });
       }
@@ -1704,10 +1742,25 @@
         selectedTaskId = taskId;
         renderDrawer();
         document.getElementById('drawerBackdrop').classList.remove('hidden');
-        document.getElementById('taskDrawer').classList.remove('translate-x-full');
+        const drawer = document.getElementById('taskDrawer');
+        drawer.inert = false;
+        drawer.classList.remove('translate-x-full');
+        drawer.focus({ preventScroll: true });
       }
 
       function closeTaskDrawer() {
+        // blur() odpala zaległy change, więc tekst wpisany tuż przed zamknięciem się zapisuje.
+        const drawer = document.getElementById('taskDrawer');
+        if (drawer.contains(document.activeElement)) document.activeElement.blur();
+        drawer.inert = true; // zamknięty panel znika z drzewa dostępności i kolejności Tab
+        // Nowe zadanie zamknięte bez żadnej zmiany znika.
+        const draft = draftTask && state.tasks.find((t) => t.id === draftTask.id);
+        if (draft && JSON.stringify(draft) === draftTask.json) {
+          state.tasks = state.tasks.filter((t) => t !== draft);
+          saveState();
+          renderAll();
+        }
+        draftTask = null;
         selectedTaskId = null;
         document.getElementById('drawerBackdrop').classList.add('hidden');
         document.getElementById('taskDrawer').classList.add('translate-x-full');
@@ -2092,6 +2145,7 @@
 
       document.querySelectorAll('.view-tab').forEach((btn) => {
         btn.addEventListener('click', () => {
+          if (btn.dataset.view !== state.activeView) ganttScroll = null;
           state.activeView = btn.dataset.view;
           saveState();
           renderAll();
@@ -2105,6 +2159,10 @@
           trade: state.filters.trade || TRADES[0]
         });
         openTaskDrawer(created.id);
+        draftTask = { id: created.id, json: JSON.stringify(created) };
+        const title = document.getElementById('editTitle');
+        title.focus();
+        title.select();
       });
 
       // Filtry
@@ -2175,14 +2233,20 @@
         showToast('Wyeksportowano kopię JSON.', 'success');
       });
 
-      // Przycisk Wstecz w Androidzie: zamyka okno wyboru, panel zadania, menu Kopia; inaczej wychodzi z aplikacji
-      const capApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
-      if (capApp) capApp.addListener('backButton', () => {
+      // Zamyka wierzchnią warstwę: okno wyboru, panel zadania, menu Kopia. false, gdy nic nie było otwarte.
+      function closeTopLayer() {
         const modal = document.getElementById('modalBackdrop');
         if (!modal.classList.contains('hidden')) modal.classList.add('hidden');
         else if (!document.getElementById('drawerBackdrop').classList.contains('hidden')) closeTaskDrawer();
         else if (!backupDropdown.classList.contains('hidden')) backupDropdown.classList.add('hidden');
-        else capApp.exitApp();
+        else return false;
+        return true;
+      }
+
+      // Przycisk Wstecz w Androidzie: zamyka wierzchnią warstwę, inaczej wychodzi z aplikacji
+      const capApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+      if (capApp) capApp.addListener('backButton', () => {
+        if (!closeTopLayer()) capApp.exitApp();
       });
 
       const importInput = document.getElementById('importJsonInput');
@@ -2222,10 +2286,7 @@
       document.getElementById('closeDrawerBtn').addEventListener('click', closeTaskDrawer);
       document.getElementById('drawerBackdrop').addEventListener('click', closeTaskDrawer);
       document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') {
-          closeTaskDrawer();
-          document.getElementById('modalBackdrop').classList.add('hidden');
-        }
+        if (e.key === 'Escape') closeTopLayer();
       });
 
       renderAll();
