@@ -1,0 +1,30 @@
+name: Deploy GitHub Pages
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # .nojekyll tylko w korzeniu: obejmuje całą stronę, a podglądy PR usuwają się bez śladu
+      - run: mkdir _site && cp planbud_harmonogram_i_kontrola_budowy.html _site/index.html && touch _site/.nojekyll
+
+      # Korzeń gałęzi gh-pages; podglądy PR w pr-preview/ zostają
+      - uses: JamesIves/github-pages-deploy-action@v4
+        with:
+          folder: _site
+          branch: gh-pages
+          clean-exclude: pr-preview/
+          force: false
