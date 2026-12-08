@@ -230,7 +230,7 @@
     <div class="bg-white border border-[#E2DFD7] rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4">
       <div class="space-y-1.5">
         <h3 id="modalTitle" class="text-base font-bold text-[#181A1F]"></h3>
-        <p id="modalMessage" class="text-sm text-[#5F636E] leading-relaxed"></p>
+        <p id="modalMessage" class="text-sm text-[#5F636E] leading-relaxed whitespace-pre-line max-h-[50vh] overflow-y-auto"></p>
       </div>
       <div id="modalActions" class="flex flex-wrap items-center justify-end gap-2"></div>
     </div>
@@ -651,20 +651,37 @@
         return false;
       }
 
-      // Kaskadowe wyrównanie terminów z zachowaniem długości trwania każdego zadania
+      // Kaskadowe wyrównanie terminów z zachowaniem długości; najpierw podgląd w oknie
       function alignScheduleByDependencies() {
-        const map = getTaskMap();
         const shifts = planAlignment(state.tasks);
-        shifts.forEach(({ id, startDate, endDate }) => Object.assign(map.get(id), { startDate, endDate }));
-        const shifted = shifts.length;
-
-        saveState();
-        renderAll();
-        if (shifted > 0) {
-          showToast(`Wyrównano terminy dla ${shifted} ${shifted === 1 ? 'zadania' : 'zadań'}.`, 'success');
-        } else {
+        if (!shifts.length) {
           showToast('Harmonogram nie wymagał przesunięć.', 'info');
+          return;
         }
+        const map = getTaskMap();
+        const n = shifts.length;
+        const noun = n === 1 ? 'zadania' : 'zadań';
+        const range = (a, b) => `${formatShortPl(a)}–${formatShortPl(b)}`;
+        openChoiceModal({
+          title: `Przesunąć terminy dla ${n} ${noun}?`,
+          message: shifts.map(({ id, startDate, endDate }) => {
+            const t = map.get(id);
+            return `${t.title}: ${range(t.startDate, t.endDate)} → ${range(startDate, endDate)}`;
+          }).join('\n'),
+          actions: [
+            { label: 'Anuluj' },
+            {
+              label: 'Przesuń',
+              className: 'px-3.5 py-2 rounded-xl text-sm font-semibold bg-[#181A1F] hover:bg-[#D95D1E] text-white',
+              onClick: () => {
+                shifts.forEach(({ id, startDate, endDate }) => Object.assign(map.get(id), { startDate, endDate }));
+                saveState();
+                renderAll();
+                showToast(`Wyrównano terminy dla ${n} ${noun}.`, 'success');
+              }
+            }
+          ]
+        });
       }
 
       function getFilteredTasks() {
