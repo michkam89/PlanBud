@@ -2076,7 +2076,7 @@
       }
 
       document.getElementById('projectNameInput').addEventListener('change', (e) => {
-        state.projectName = e.target.value.trim() || 'PlanBud — Budowa';
+        state.projectName = e.target.value.trim() || 'Moja budowa';
         saveState();
       });
 
@@ -2166,7 +2166,10 @@
         reader.onload = () => {
           try {
             const parsed = JSON.parse(String(reader.result || ''));
-            const { state: merged, added, updated, removed } = mergeStates(state, normalizeState(parsed));
+            const incoming = normalizeState(parsed);
+            const { state: merged, added, updated, removed } = mergeStates(state, incoming);
+            // Świeże urządzenie (pusty harmonogram) bierze nazwę projektu z importu.
+            if (!state.tasks.length && !state.milestones.length && parsed?.projectName) merged.projectName = incoming.projectName;
             state = merged;
             // Scalone znaczniki zostają: zapis nie widzi zmian względem lastSaved.
             lastSaved = structuredClone(merged);
