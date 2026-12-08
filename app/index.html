@@ -1082,7 +1082,9 @@
        * WIDOK 2 — GANTT (PRZECIĄGANIE, UCHWYTY, SVG ZALEŻNOŚCI, DZIŚ)
        * ========================================================================= */
       function renderGantt(container) {
-        const tasks = getFilteredTasks();
+        // Wiersze wg startu, przy remisie wg końca (sort stabilny: dalej kolejność zapisu).
+        const tasks = getFilteredTasks().sort((a, b) =>
+          a.startDate.localeCompare(b.startDate) || a.endDate.localeCompare(b.endDate));
         const map = getTaskMap();
         const conflicts = getDependencyConflicts();
         const pxPerDay = state.ganttScale === 'day' ? 38 : state.ganttScale === 'week' ? 18 : 9;
