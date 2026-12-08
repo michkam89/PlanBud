@@ -149,6 +149,7 @@
             <button id="importJsonBtn" type="button" class="w-full text-left px-3 py-2 rounded-lg text-sm hover:bg-[#F6F5F1] font-medium">
               Import JSON
             </button>
+            <div id="appVersion" class="px-3 pt-1.5 pb-1 text-xs text-[#5F636E] border-t border-[#E2DFD7] mt-1"></div>
           </div>
           <input id="importJsonInput" type="file" accept="application/json,.json" class="hidden" />
         </div>
@@ -732,6 +733,9 @@
           setTimeout(() => el.remove(), 220);
         }, 3200);
       }
+
+      const APP_VERSION = 'dev'; // CI podmienia na numer wydania
+      document.getElementById('appVersion').textContent = `Wersja ${APP_VERSION}`;
 
       function openChoiceModal({ title, message, actions }) {
         const backdrop = document.getElementById('modalBackdrop');
@@ -2142,16 +2146,37 @@
         }
       });
 
-      document.getElementById('exportJsonBtn').addEventListener('click', () => {
+      document.getElementById('exportJsonBtn').addEventListener('click', async () => {
         backupDropdown.classList.add('hidden');
-        const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
+        const name = `planbud-${todayIso()}.json`;
+        const json = JSON.stringify(state, null, 2);
+        const plugins = window.Capacitor && window.Capacitor.Plugins;
+        if (plugins && plugins.Filesystem && plugins.Share) {
+          try {
+            const { uri } = await plugins.Filesystem.writeFile({ path: name, data: json, directory: 'CACHE', encoding: 'utf8' });
+            await plugins.Share.share({ title: name, files: [uri] });
+          } catch (e) {
+            if (!/cancel/i.test((e && e.message) || '')) showToast('Nie udało się zapisać kopii: ' + ((e && e.message) || ''), 'error');
+          }
+          return;
+        }
+        const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
         const a = document.createElement('a');
         a.href = url;
-        a.download = `planbud-${todayIso()}.json`;
+        a.download = name;
         a.click();
         URL.revokeObjectURL(url);
         showToast('Wyeksportowano kopię JSON.', 'success');
+      });
+
+      // Przycisk Wstecz w Androidzie: zamyka okno wyboru, panel zadania, menu Kopia; inaczej wychodzi z aplikacji
+      const capApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+      if (capApp) capApp.addListener('backButton', () => {
+        const modal = document.getElementById('modalBackdrop');
+        if (!modal.classList.contains('hidden')) modal.classList.add('hidden');
+        else if (!document.getElementById('drawerBackdrop').classList.contains('hidden')) closeTaskDrawer();
+        else if (!backupDropdown.classList.contains('hidden')) backupDropdown.classList.add('hidden');
+        else capApp.exitApp();
       });
 
       const importInput = document.getElementById('importJsonInput');

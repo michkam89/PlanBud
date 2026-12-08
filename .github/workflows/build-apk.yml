@@ -1,0 +1,89 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths: [ 'app/**' ]   # tylko zmiany w aplikacji wydają nowe APK
+
+permissions:
+  contents: write
+
+# Kolejne buildy po sobie, żeby dwa nie dostały tego samego numeru wersji
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_USER_HOME: ${{ github.workspace }}/.android-home
+      SERIES: '0.1'   # podbij ręcznie dla nowej serii (np. 0.2 => v0.2.0)
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # Następny numer po ostatnim wydaniu serii (brak wydań => .0)
+      - name: Compute version
+        run: |
+          last=$(gh release list --limit 1000 --json tagName \
+            -q '[.[].tagName | ltrimstr("v" + env.SERIES + ".") | select(test("^[0-9]+$")) | tonumber] | max // -1')
+          VERSION="$SERIES.$((last + 1))"
+          # Poza main: testowe APK jako artefakt, bez wydania
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then VERSION="$VERSION-test"; fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # Czerwone testy = brak wydania
+      - name: Tests
+        run: node --test tests/*.test.mjs
+        env:
+          TZ: Europe/Warsaw
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install signing key
+        run: |
+          mkdir -p "$ANDROID_USER_HOME"
+          echo "${{ secrets.ANDROID_DEBUG_KEYSTORE }}" | base64 -d > "$ANDROID_USER_HOME/debug.keystore"
+
+      - name: Initialize Capacitor & Android Project
+        run: |
+          npm init -y
+          npm install @capacitor/core@9 @capacitor/cli@9 @capacitor/android@9 @capacitor/app@9 @capacitor/filesystem@9 @capacitor/share@9
+          sed -i "s/const APP_VERSION = 'dev';/const APP_VERSION = '$VERSION';/" app/index.html
+          grep -q "const APP_VERSION = '$VERSION';" app/index.html
+          npx cap init "PlanBud" "pl.planbud.app" --web-dir=app
+          npx cap add android
+          sed -i -E "s/versionCode [0-9]+/versionCode ${{ github.run_number }}/; s/versionName \"[^\"]*\"/versionName \"$VERSION\"/" android/app/build.gradle
+          grep -q "versionName \"$VERSION\"" android/app/build.gradle
+          npx cap sync android
+
+      - name: Build APK
+        run: cd android && ./gradlew assembleDebug
+
+      # Każdy push na main (poza dokumentacją) = nowe wydanie; /releases/latest/download/PlanBud.apk wskazuje najnowsze
+      - name: Publish release
+        if: github.ref == 'refs/heads/main'
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk PlanBud.apk
+          git log -1 --format=%B > notes.md
+          gh release create "v$VERSION" PlanBud.apk \
+            --target "$GITHUB_SHA" \
+            --title "v$VERSION (${GITHUB_SHA::7})" \
+            --notes-file notes.md
+
+      - name: Upload test APK
+        if: github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: PlanBud-test
+          path: android/app/build/outputs/apk/debug/app-debug.apk
