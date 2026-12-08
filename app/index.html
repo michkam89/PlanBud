@@ -207,6 +207,7 @@
     role="dialog"
     aria-modal="true"
     tabindex="-1"
+    inert
     aria-label="Szczegóły zadania"
     class="outline-none fixed top-0 right-0 h-full w-full max-w-xl bg-white border-l border-[#E2DFD7] shadow-2xl z-50 translate-x-full transition-transform duration-200 flex flex-col"
   >
@@ -1403,7 +1404,7 @@
         });
 
         barEl.addEventListener('pointerdown', (e) => {
-          if (e.pointerType !== 'mouse') return;
+          if (e.pointerType !== 'mouse' || e.button !== 0) return;
           const edge = e.target.dataset?.edge || 'move';
           dragState = {
             edge,
@@ -1432,6 +1433,16 @@
             task.endDate = nextEnd >= dragState.origStart ? nextEnd : dragState.origStart;
           }
         });
+
+        // Przerwane przeciąganie (np. utrata przechwycenia) przywraca daty sprzed przeciągania.
+        const cancelDrag = () => {
+          if (!dragState) return;
+          task.startDate = dragState.origStart;
+          task.endDate = dragState.origEnd;
+          dragState = null;
+        };
+        barEl.addEventListener('pointercancel', cancelDrag);
+        barEl.addEventListener('lostpointercapture', cancelDrag);
 
         barEl.addEventListener('pointerup', (e) => {
           if (!dragState) return;
@@ -1732,6 +1743,7 @@
         renderDrawer();
         document.getElementById('drawerBackdrop').classList.remove('hidden');
         const drawer = document.getElementById('taskDrawer');
+        drawer.inert = false;
         drawer.classList.remove('translate-x-full');
         drawer.focus({ preventScroll: true });
       }
@@ -1740,6 +1752,7 @@
         // blur() odpala zaległy change, więc tekst wpisany tuż przed zamknięciem się zapisuje.
         const drawer = document.getElementById('taskDrawer');
         if (drawer.contains(document.activeElement)) document.activeElement.blur();
+        drawer.inert = true; // zamknięty panel znika z drzewa dostępności i kolejności Tab
         // Nowe zadanie zamknięte bez żadnej zmiany znika.
         const draft = draftTask && state.tasks.find((t) => t.id === draftTask.id);
         if (draft && JSON.stringify(draft) === draftTask.json) {
