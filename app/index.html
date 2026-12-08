@@ -370,6 +370,7 @@
       let state = loadState();
       let lastSaved = structuredClone(state);
       let selectedTaskId = null;
+      let draftTask = null; // { id, json } nowego zadania do czasu pierwszej zmiany
       let ganttScroll = null; // { left, minDate } albo null = przewiń do „Dziś”
 
       // <merge-core>
@@ -1731,6 +1732,17 @@
       }
 
       function closeTaskDrawer() {
+        // blur() odpala zaległy change, więc tekst wpisany tuż przed zamknięciem się zapisuje.
+        const drawer = document.getElementById('taskDrawer');
+        if (drawer.contains(document.activeElement)) document.activeElement.blur();
+        // Nowe zadanie zamknięte bez żadnej zmiany znika.
+        const draft = draftTask && state.tasks.find((t) => t.id === draftTask.id);
+        if (draft && JSON.stringify(draft) === draftTask.json) {
+          state.tasks = state.tasks.filter((t) => t !== draft);
+          saveState();
+          renderAll();
+        }
+        draftTask = null;
         selectedTaskId = null;
         document.getElementById('drawerBackdrop').classList.add('hidden');
         document.getElementById('taskDrawer').classList.add('translate-x-full');
@@ -2129,6 +2141,10 @@
           trade: state.filters.trade || TRADES[0]
         });
         openTaskDrawer(created.id);
+        draftTask = { id: created.id, json: JSON.stringify(created) };
+        const title = document.getElementById('editTitle');
+        title.focus();
+        title.select();
       });
 
       // Filtry
